@@ -4,8 +4,17 @@ const Complaint = require("../models/Complaint");
 const { processComplaint } = require("../services/complaintPipeline");
 const { parseComplaintCsv } = require("../services/complaintCsv");
 const checkReplySafety = require("../services/replySafety");
+const {
+  getOwnedBusinessIds,
+  resolveTenantBusinessIds,
+} = require("../services/tenantScope");
 
 const ComplaintFiltersSchema = z.strictObject({
+  businessId: z
+    .string()
+    .trim()
+    .refine((id) => mongoose.isValidObjectId(id), "Invalid businessId")
+    .optional(),
   category: z.enum(["refund", "delay", "abuse", "other"]).optional(),
   urgency: z.enum(["low", "normal", "high", "urgent"]).optional(),
   status: z.enum(["new", "in_review", "resolved"]).optional(),
@@ -14,7 +23,19 @@ const ComplaintFiltersSchema = z.strictObject({
 exports.getComplaints = async (req, res) => {
   try {
     const filters = ComplaintFiltersSchema.parse(req.query);
-    const mongoFilter = {};
+    const businessIds = await resolveTenantBusinessIds(
+      req.user.id,
+      filters.businessId
+    );
+
+    if (businessIds.length === 0) {
+      return res.status(200).json({ complaints: [] });
+    }
+
+    const mongoFilter = {
+      business:
+        businessIds.length === 1 ? businessIds[0] : { $in: businessIds },
+    };
 
     if (filters.category) mongoFilter.issueType = filters.category;
     if (filters.urgency) mongoFilter.priority = filters.urgency;
@@ -33,6 +54,10 @@ exports.getComplaints = async (req, res) => {
       });
     }
 
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+
     console.error("Failed to fetch complaints:", error);
     res.status(500).json({ message: "Failed to fetch complaints" });
   }
@@ -40,7 +65,7 @@ exports.getComplaints = async (req, res) => {
 
 exports.createComplaint = async (req, res) => {
   try {
-    const complaint = await processComplaint(req.body);
+    const complaint = await processComplaint(req.body, req.user.id);
     res.status(201).json({ complaint });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -91,8 +116,13 @@ exports.updateComplaintReply = async (req, res) => {
   }
 
   try {
-    const complaint = await Complaint.findByIdAndUpdate(
-      req.params.id,
+    const ownedBusinessIds = await getOwnedBusinessIds(req.user.id);
+    if (ownedBusinessIds.length === 0) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: { $in: ownedBusinessIds } },
       { $set: { replyDraft } },
       { new: true, runValidators: true },
     ).lean();
@@ -130,7 +160,7 @@ exports.uploadComplaints = async (req, res) => {
     const rowNumber = index + 2; // Row 1 contains the CSV headers.
 
     try {
-      const complaint = await processComplaint(row);
+      const complaint = await processComplaint(row, req.user.id);
       succeeded += 1;
 
       results.push({

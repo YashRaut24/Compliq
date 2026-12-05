@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import {
   Bar,
@@ -13,66 +13,22 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import {
+  api,
+  getRequestErrorMessage,
+  getStoredAuthToken,
+  getStoredBusinessId,
+  HEALTH_URL,
+  isBusiness,
+  isComplaint,
+  isDashboardStats,
+  isUser,
+  setStoredAuthToken,
+  setStoredBusinessId,
+  setUnauthorizedHandler,
+} from './api'
+import { AuthPage } from './AuthPage'
 import './App.css'
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api').trim().replace(/\/+$/, '')
-const ACTIVE_BUSINESS_KEY = 'compliq.activeBusinessId'
-
-function getStoredBusinessId() {
-  try {
-    return window.localStorage.getItem(ACTIVE_BUSINESS_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-function getRequestErrorMessage(error, fallback) {
-  const apiMessage = error?.response?.data?.message
-  if (typeof apiMessage === 'string' && apiMessage) return apiMessage
-  if (!axios.isAxiosError(error) && error instanceof Error && error.message) {
-    return error.message
-  }
-  return fallback
-}
-
-function isCountRecord(value, keys) {
-  return value !== null &&
-    typeof value === 'object' &&
-    keys.every((key) => Number.isInteger(value[key]) && value[key] >= 0)
-}
-
-function isDashboardStats(value) {
-  return value !== null &&
-    typeof value === 'object' &&
-    Number.isInteger(value.total) &&
-    value.total >= 0 &&
-    Number.isInteger(value.unresolved) &&
-    value.unresolved >= 0 &&
-    Number.isInteger(value.urgent) &&
-    value.urgent >= 0 &&
-    isCountRecord(value.byCategory, ['refund', 'delay', 'abuse', 'other']) &&
-    isCountRecord(value.byPriority, ['low', 'normal', 'high', 'urgent']) &&
-    isCountRecord(value.byStatus, ['new', 'in_review', 'resolved']) &&
-    isCountRecord(value.bySentiment, ['positive', 'neutral', 'negative'])
-}
-
-function isBusiness(value) {
-  return value !== null &&
-    typeof value === 'object' &&
-    typeof value._id === 'string' &&
-    typeof value.name === 'string' &&
-    (value.industry === undefined || typeof value.industry === 'string')
-}
-
-function isComplaint(value) {
-  return value !== null &&
-    typeof value === 'object' &&
-    (typeof value._id === 'string' || typeof value.id === 'string') &&
-    typeof value.message === 'string' &&
-    ['issueType', 'source', 'replyDraft'].every(
-      (key) => value[key] === undefined || typeof value[key] === 'string',
-    )
-}
 
 const categories = [
   { value: '', label: 'All categories' },
@@ -157,20 +113,23 @@ function titleCase(value = '') {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-function DashboardPage() {
+function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSettings }) {
   const [stats, setStats] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => Boolean(activeBusinessId))
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
+    if (!activeBusinessId) return undefined
+
     const controller = new AbortController()
 
     async function loadStats() {
       setLoading(true)
       setError('')
       try {
-        const response = await axios.get(`${API_BASE_URL}/stats`, {
+        const response = await api.get('/stats', {
+          params: { businessId: activeBusinessId },
           signal: controller.signal,
         })
         if (!isDashboardStats(response.data)) {
@@ -190,7 +149,22 @@ function DashboardPage() {
 
     loadStats()
     return () => controller.abort()
-  }, [refreshKey])
+  }, [activeBusinessId, refreshKey])
+
+  if (!activeBusinessId) {
+    return (
+      <div className="dashboard-content">
+        <div className="feedback-state dashboard-empty">
+          <div className="empty-icon"><Icon name="building" size={23} /></div>
+          <h3>No business workspace selected</h3>
+          <p>Create or select a business profile in Settings to view complaint statistics for that workspace.</p>
+          <button type="button" className="text-button" onClick={onOpenSettings}>
+            Go to Settings
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const categoryData = categories.slice(1).map(({ value, label }) => ({
     name: label,
@@ -209,7 +183,7 @@ function DashboardPage() {
   return (
     <div className="dashboard-content">
       <div className="dashboard-toolbar">
-        <p>Insights across all complaints in your workspace.</p>
+        <p>Insights for {activeBusinessName || 'your active workspace'}.</p>
         <button
           type="button"
           className="refresh-button"
@@ -236,7 +210,7 @@ function DashboardPage() {
             <article className="stat-card">
               <span className="stat-label">TOTAL COMPLAINTS</span>
               <strong>{loading ? '—' : stats.total}</strong>
-              <span className="stat-footnote">All recorded complaints</span>
+              <span className="stat-footnote">Recorded in this workspace</span>
             </article>
             <article className="stat-card stat-card-open">
               <span className="stat-label">NEEDS ATTENTION</span>
@@ -265,7 +239,7 @@ function DashboardPage() {
             <div className="feedback-state dashboard-empty">
               <div className="empty-icon"><Icon name="chart" size={23} /></div>
               <h3>No insights yet</h3>
-              <p>Charts will appear here after complaints have been added to your workspace.</p>
+              <p>Charts will appear here after complaints have been added to this business workspace.</p>
             </div>
           ) : (
             <div className="dashboard-chart-grid">
@@ -341,26 +315,29 @@ function DashboardPage() {
   )
 }
 
-function SettingsPage({ activeBusinessId, onBusinessSaved }) {
+function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
+  const initialBusiness = businesses.find((item) => item._id === activeBusinessId) || null
   const [businessId, setBusinessId] = useState(activeBusinessId)
-  const [loadedBusinessId, setLoadedBusinessId] = useState('')
-  const [name, setName] = useState('')
-  const [industry, setIndustry] = useState('')
+  const [loadedBusinessId, setLoadedBusinessId] = useState(initialBusiness ? activeBusinessId : '')
+  const [creatingNew, setCreatingNew] = useState(false)
+  const [name, setName] = useState(initialBusiness?.name || '')
+  const [industry, setIndustry] = useState(initialBusiness?.industry || '')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
   useEffect(() => {
-    if (!activeBusinessId || activeBusinessId === loadedBusinessId) return undefined
+    if (creatingNew || !activeBusinessId || activeBusinessId === loadedBusinessId) return undefined
+    if (businesses.some((item) => item._id === activeBusinessId)) return undefined
 
     const controller = new AbortController()
     async function loadActiveBusiness() {
       setLoading(true)
       setError('')
       try {
-        const response = await axios.get(
-          `${API_BASE_URL}/businesses/${encodeURIComponent(activeBusinessId)}`,
+        const response = await api.get(
+          `/businesses/${encodeURIComponent(activeBusinessId)}`,
           { signal: controller.signal },
         )
         if (!isBusiness(response.data?.business)) {
@@ -380,7 +357,7 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
 
     loadActiveBusiness()
     return () => controller.abort()
-  }, [activeBusinessId, loadedBusinessId])
+  }, [activeBusinessId, businesses, creatingNew, loadedBusinessId])
 
   async function loadBusiness(id = businessId) {
     const requestedId = id.trim()
@@ -393,10 +370,11 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
     setError('')
     setSuccess('')
     try {
-      const response = await axios.get(`${API_BASE_URL}/businesses/${encodeURIComponent(requestedId)}`)
+      const response = await api.get(`/businesses/${encodeURIComponent(requestedId)}`)
       if (!isBusiness(response.data?.business)) {
         throw new Error('The server returned an invalid business profile.')
       }
+      setCreatingNew(false)
       setName(response.data.business.name)
       setIndustry(response.data.business.industry || '')
       setBusinessId(requestedId)
@@ -419,8 +397,8 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
     try {
       const payload = { name: name.trim(), industry: industry.trim() }
       const response = loadedBusinessId && loadedBusinessId === businessId.trim()
-        ? await axios.patch(`${API_BASE_URL}/businesses/${encodeURIComponent(loadedBusinessId)}`, payload)
-        : await axios.post(`${API_BASE_URL}/businesses`, payload)
+        ? await api.patch(`/businesses/${encodeURIComponent(loadedBusinessId)}`, payload)
+        : await api.post('/businesses', payload)
       const business = response.data?.business
       if (!isBusiness(business)) {
         throw new Error('The server returned an invalid business profile.')
@@ -428,12 +406,11 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
       const savedId = business._id
       let successMessage = 'Business profile saved.'
 
-      try {
-        window.localStorage.setItem(ACTIVE_BUSINESS_KEY, savedId)
-      } catch {
+      if (!setStoredBusinessId(savedId)) {
         successMessage = 'Profile saved, but this browser could not remember the selected business.'
       }
 
+      setCreatingNew(false)
       setBusinessId(savedId)
       setLoadedBusinessId(savedId)
       setName(business.name)
@@ -449,6 +426,7 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
   }
 
   function startNewProfile() {
+    setCreatingNew(true)
     setBusinessId('')
     setLoadedBusinessId('')
     setName('')
@@ -466,7 +444,7 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
           <div className="settings-icon"><Icon name="building" size={19} /></div>
           <div>
             <h2>Business profile</h2>
-            <p>Manage the business details associated with your complaint workspace.</p>
+            <p>Manage the business profiles owned by your account.</p>
           </div>
         </div>
 
@@ -481,7 +459,7 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
             <div className="empty-icon"><Icon name="building" size={20} /></div>
             <div>
               <strong>No business profile selected</strong>
-              <p>Create a new profile below, or enter an existing business ID to load one.</p>
+              <p>Create your first business profile below to start receiving and triaging complaints.</p>
             </div>
           </div>
         )}
@@ -504,8 +482,8 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
               />
               <span className="field-hint" id="settings-id-help">
                 {activeBusinessId
-                  ? 'This browser remembers the selected business ID.'
-                  : 'To edit an existing profile, enter its ID and load it first.'}
+                  ? 'You can also switch between your businesses from the sidebar workspace menu.'
+                  : 'Leave blank to create a new business owned by your account.'}
               </span>
             </div>
             <button
@@ -569,8 +547,8 @@ function SettingsPage({ activeBusinessId, onBusinessSaved }) {
       </section>
 
       <aside className="settings-note">
-        <strong>About your profile</strong>
-        <p>Your profile is stored in the database. The selected business ID is remembered only in this browser and is used to prefill the complaint submission form.</p>
+        <strong>Tenant isolation</strong>
+        <p>Only businesses owned by your signed-in account appear in your workspace switcher, inbox, and dashboard.</p>
       </aside>
     </div>
   )
@@ -591,8 +569,8 @@ function ComplaintCard({ complaint, onReplyUpdated }) {
     setReplySaved(false)
 
     try {
-      const response = await axios.patch(
-        `${API_BASE_URL}/complaints/${id}/reply`,
+      const response = await api.patch(
+        `/complaints/${id}/reply`,
         { replyDraft },
       )
       if (!isComplaint(response.data?.complaint) || typeof response.data.complaint.replyDraft !== 'string') {
@@ -698,28 +676,177 @@ function ComplaintCard({ complaint, onReplyUpdated }) {
 }
 
 function App() {
+  const [authStatus, setAuthStatus] = useState(() => (getStoredAuthToken() ? 'checking' : 'unauthenticated'))
+  const [user, setUser] = useState(null)
+  const [sessionError, setSessionError] = useState('')
+  const [sessionCheckKey, setSessionCheckKey] = useState(0)
+
+  const [health, setHealth] = useState({ state: 'checking', label: 'Checking system status…' })
+
   const [activePage, setActivePage] = useState('inbox')
+  const [businesses, setBusinesses] = useState([])
+  const [businessesLoading, setBusinessesLoading] = useState(false)
+  const [businessesError, setBusinessesError] = useState('')
   const [activeBusinessId, setActiveBusinessId] = useState(getStoredBusinessId)
-  const [workspaceName, setWorkspaceName] = useState('Small business')
+
   const [complaints, setComplaints] = useState([])
   const [category, setCategory] = useState('')
   const [urgency, setUrgency] = useState('')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+
   const [showSubmitForm, setShowSubmitForm] = useState(false)
-  const [businessId, setBusinessId] = useState(getStoredBusinessId)
+  const [submitBusinessId, setSubmitBusinessId] = useState(getStoredBusinessId)
   const [newMessage, setNewMessage] = useState('')
   const [newSource, setNewSource] = useState('email')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
 
+  const handleLogout = useCallback((notice = '') => {
+    setStoredAuthToken('')
+    setStoredBusinessId('')
+    setUser(null)
+    setAuthStatus('unauthenticated')
+    setSessionError(notice)
+    setBusinesses([])
+    setActiveBusinessId('')
+    setSubmitBusinessId('')
+    setComplaints([])
+    setShowSubmitForm(false)
+    setSubmitError('')
+    setSubmitSuccess('')
+    setError('')
+  }, [])
+
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      handleLogout('Your session expired. Please sign in again.')
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [handleLogout])
+
+  useEffect(() => {
+    const token = getStoredAuthToken()
+    if (!token) return undefined
+
     const controller = new AbortController()
-    const params = {}
+
+    async function verifySession() {
+      setAuthStatus('checking')
+      setSessionError('')
+      try {
+        const response = await api.get('/auth/me', { signal: controller.signal })
+        if (!isUser(response.data?.user)) {
+          throw new Error('Invalid session response from server.')
+        }
+        setUser(response.data.user)
+        setAuthStatus('authenticated')
+      } catch (requestError) {
+        if (controller.signal.aborted) return
+        if (requestError?.response?.status === 401) {
+          setStoredAuthToken('')
+          setUser(null)
+          setAuthStatus('unauthenticated')
+          return
+        }
+        setSessionError(
+          getRequestErrorMessage(
+            requestError,
+            'Could not verify your session. Check that the API server is running.',
+          ),
+        )
+        setAuthStatus('error')
+      }
+    }
+
+    verifySession()
+    return () => controller.abort()
+  }, [sessionCheckKey])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') return undefined
+
+    let active = true
+    let controller = new AbortController()
+
+    async function checkHealth() {
+      controller.abort()
+      controller = new AbortController()
+      try {
+        const response = await axios.get(HEALTH_URL, {
+          signal: controller.signal,
+          validateStatus: (code) => code === 200 || code === 503,
+        })
+        if (!active) return
+        if (response.status === 200 && response.data?.status === 'ok') {
+          setHealth({ state: 'ok', label: 'All systems operational' })
+        } else {
+          setHealth({ state: 'degraded', label: 'Database disconnected' })
+        }
+      } catch {
+        if (!active || controller.signal.aborted) return
+        setHealth({ state: 'unreachable', label: 'API server unreachable' })
+      }
+    }
+
+    checkHealth()
+    const timer = window.setInterval(checkHealth, 30000)
+    return () => {
+      active = false
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [authStatus, refreshKey])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') return undefined
+
+    const controller = new AbortController()
+
+    async function loadBusinesses() {
+      setBusinessesLoading(true)
+      setBusinessesError('')
+      try {
+        const response = await api.get('/businesses', { signal: controller.signal })
+        const list = response.data?.businesses
+        if (!Array.isArray(list) || !list.every(isBusiness)) {
+          throw new Error('The server returned an invalid business list.')
+        }
+        setBusinesses(list)
+
+        const storedId = getStoredBusinessId()
+        const resolvedId = list.some((item) => item._id === storedId)
+          ? storedId
+          : list[0]?._id || ''
+
+        setActiveBusinessId(resolvedId)
+        setSubmitBusinessId(resolvedId)
+        setStoredBusinessId(resolvedId)
+      } catch (requestError) {
+        if (controller.signal.aborted) return
+        setBusinessesError(
+          getRequestErrorMessage(requestError, 'Could not load your business workspaces.'),
+        )
+      } finally {
+        if (!controller.signal.aborted) setBusinessesLoading(false)
+      }
+    }
+
+    loadBusinesses()
+    return () => controller.abort()
+  }, [authStatus, refreshKey])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || businessesLoading || !activeBusinessId) {
+      return undefined
+    }
+
+    const controller = new AbortController()
+    const params = { businessId: activeBusinessId }
     if (category) params.category = category
     if (urgency) params.urgency = urgency
     if (status) params.status = status
@@ -728,7 +855,7 @@ function App() {
       setLoading(true)
       setError('')
       try {
-        const response = await axios.get(`${API_BASE_URL}/complaints`, {
+        const response = await api.get('/complaints', {
           params,
           signal: controller.signal,
         })
@@ -749,7 +876,7 @@ function App() {
 
     loadComplaints()
     return () => controller.abort()
-  }, [category, urgency, status, refreshKey])
+  }, [authStatus, businessesLoading, activeBusinessId, category, urgency, status, refreshKey])
 
   const visibleComplaints = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -761,7 +888,44 @@ function App() {
     )
   }, [complaints, search])
 
+  const activeBusiness = useMemo(
+    () => businesses.find((item) => item._id === activeBusinessId) || null,
+    [businesses, activeBusinessId],
+  )
+
   const activeFilterCount = [category, urgency, status].filter(Boolean).length
+
+  function handleAuthenticated({ token, user: authenticatedUser }) {
+    setStoredAuthToken(token)
+    setUser(authenticatedUser)
+    setSessionError('')
+    setBusinessesLoading(true)
+    setAuthStatus('authenticated')
+    setActivePage('inbox')
+  }
+
+  function handleSelectBusiness(nextBusinessId) {
+    setActiveBusinessId(nextBusinessId)
+    setSubmitBusinessId(nextBusinessId)
+    setStoredBusinessId(nextBusinessId)
+    setComplaints([])
+    setError('')
+    setSubmitError('')
+    setSubmitSuccess('')
+  }
+
+  function handleBusinessSaved(business) {
+    setBusinesses((current) => {
+      const exists = current.some((item) => item._id === business._id)
+      if (exists) {
+        return current.map((item) => (item._id === business._id ? business : item))
+      }
+      return [business, ...current]
+    })
+    setActiveBusinessId(business._id)
+    setSubmitBusinessId(business._id)
+    setStoredBusinessId(business._id)
+  }
 
   async function submitComplaint(event) {
     event.preventDefault()
@@ -770,14 +934,17 @@ function App() {
     setSubmitSuccess('')
 
     try {
-      await axios.post(`${API_BASE_URL}/complaints`, {
-        businessId: businessId.trim(),
+      await api.post('/complaints', {
+        businessId: submitBusinessId.trim(),
         message: newMessage.trim(),
         source: newSource,
       })
       setNewMessage('')
       setShowSubmitForm(false)
       setSubmitSuccess('Complaint submitted. Its analysis and reply draft are ready.')
+      if (submitBusinessId && submitBusinessId !== activeBusinessId) {
+        handleSelectBusiness(submitBusinessId)
+      }
       setRefreshKey((key) => key + 1)
     } catch (requestError) {
       setSubmitError(getRequestErrorMessage(requestError, 'Could not submit the complaint. Please try again.'))
@@ -795,11 +962,61 @@ function App() {
     )
   }
 
-  function handleBusinessSaved(business) {
-    setActiveBusinessId(business._id)
-    setBusinessId(business._id)
-    setWorkspaceName(business.name)
+  if (authStatus === 'checking') {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card auth-status-card" role="status">
+          <span className="loading-spinner" />
+          <h1>Checking your session…</h1>
+          <p>Verifying your workspace access.</p>
+        </div>
+      </div>
+    )
   }
+
+  if (authStatus === 'error') {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card auth-status-card" role="alert">
+          <span className="feedback-icon">!</span>
+          <h1>Unable to verify session</h1>
+          <p>{sessionError}</p>
+          <div className="auth-status-actions">
+            <button
+              type="button"
+              className="submit-button"
+              onClick={() => setSessionCheckKey((key) => key + 1)}
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => handleLogout()}
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (authStatus !== 'authenticated' || !user) {
+    return (
+      <>
+        {sessionError && (
+          <div className="session-banner" role="alert">
+            {sessionError}
+          </div>
+        )}
+        <AuthPage onAuthenticated={handleAuthenticated} />
+      </>
+    )
+  }
+
+  const workspaceName = activeBusiness?.name || (businessesLoading ? 'Loading…' : 'No workspace')
+  const userInitial = (user.name || user.email || '?').trim().charAt(0).toUpperCase() || '?'
 
   return (
     <div className="app-shell">
@@ -811,9 +1028,34 @@ function App() {
 
         <div className="workspace-label">WORKSPACE</div>
         <div className="workspace-switcher">
-          <span className="workspace-avatar">{workspaceName.charAt(0).toUpperCase() || 'S'}</span>
-          <span className="workspace-name">{workspaceName}</span>
-          <span className="workspace-chevron">⌄</span>
+          <span className="workspace-avatar">{workspaceName.charAt(0).toUpperCase() || 'W'}</span>
+          {businesses.length > 0 ? (
+            <label className="workspace-select-wrap">
+              <span className="sr-only">Active business workspace</span>
+              <select
+                className="workspace-select"
+                value={activeBusinessId}
+                onChange={(event) => handleSelectBusiness(event.target.value)}
+                disabled={businessesLoading}
+              >
+                {businesses.map((business) => (
+                  <option key={business._id} value={business._id}>
+                    {business.name}
+                  </option>
+                ))}
+              </select>
+              <span className="workspace-chevron" aria-hidden="true">⌄</span>
+            </label>
+          ) : (
+            <button
+              type="button"
+              className="workspace-create-link"
+              onClick={() => setActivePage('settings')}
+            >
+              <span className="workspace-name">{workspaceName}</span>
+              <span className="workspace-action-hint">Set up</span>
+            </button>
+          )}
         </div>
 
         <div className="nav-label">MENU</div>
@@ -849,21 +1091,44 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="status-indicator"><span /> All systems operational</div>
+          <div className={`status-indicator status-${health.state}`} title={`API health: ${health.label}`}>
+            <span />
+            {health.label}
+          </div>
           <div className="profile">
-            <div className="profile-avatar">Y</div>
-            <div className="profile-copy"><strong>Workspace admin</strong><span>Owner</span></div>
-            <span className="profile-menu">···</span>
+            <div className="profile-avatar">{userInitial}</div>
+            <div className="profile-copy" title={user.email}>
+              <strong>{user.name}</strong>
+              <span>{titleCase(user.role)}</span>
+            </div>
+            <button
+              type="button"
+              className="signout-button"
+              onClick={() => handleLogout()}
+            >
+              Sign out
+            </button>
           </div>
         </div>
       </aside>
 
       <main className="main-content" id={activePage}>
         <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-separator">/</span><strong>{titleCase(activePage)}</strong></div>
+          <div className="breadcrumb">
+            <span>{activeBusiness ? activeBusiness.name : 'Workspace'}</span>
+            <span className="breadcrumb-separator">/</span>
+            <strong>{titleCase(activePage)}</strong>
+          </div>
           <div className="topbar-right">
             <span className="today-label">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
-            <span className="user-avatar">Y</span>
+            <span className="user-avatar" title={user.email}>{userInitial}</span>
+            <button
+              type="button"
+              className="mobile-signout-button"
+              onClick={() => handleLogout()}
+            >
+              Sign out
+            </button>
           </div>
         </header>
 
@@ -874,10 +1139,10 @@ function App() {
               <h1>{activePage === 'inbox' ? 'Complaint inbox' : activePage === 'dashboard' ? 'Dashboard' : 'Settings'}</h1>
               <p className="page-subtitle">
                 {activePage === 'inbox'
-                  ? 'A clear view of every customer concern, all in one place.'
+                  ? 'A clear view of every customer concern in your active workspace.'
                   : activePage === 'dashboard'
                     ? 'A clear picture of customer concerns and how your team is responding.'
-                    : 'Keep your business details up to date.'}
+                    : 'Keep your business profiles up to date.'}
               </p>
             </div>
             {activePage === 'inbox' && (
@@ -885,7 +1150,7 @@ function App() {
                 className="refresh-button"
                 type="button"
                 onClick={() => setRefreshKey((key) => key + 1)}
-                disabled={loading}
+                disabled={loading || businessesLoading}
               >
                 <Icon name="refresh" size={16} />
                 <span>Refresh</span>
@@ -894,186 +1159,227 @@ function App() {
           </div>
 
           {activePage === 'dashboard' ? (
-            <DashboardPage />
+            <DashboardPage
+              key={activeBusinessId || 'none'}
+              activeBusinessId={activeBusinessId}
+              activeBusinessName={activeBusiness?.name || ''}
+              onOpenSettings={() => setActivePage('settings')}
+            />
           ) : activePage === 'settings' ? (
             <SettingsPage
+              key={activeBusinessId || 'none'}
               activeBusinessId={activeBusinessId}
+              businesses={businesses}
               onBusinessSaved={handleBusinessSaved}
             />
           ) : (
             <>
-          <div className="submit-area">
-            <div className="submit-area-top">
-              <div>
-                <strong>Have a new customer complaint?</strong>
-                <span>Submit it for AI analysis and a reply draft.</span>
-              </div>
-              <button
-                type="button"
-                className="submit-button"
-                onClick={() => {
-                  setShowSubmitForm((shown) => !shown)
-                  setSubmitError('')
-                  setSubmitSuccess('')
-                }}
-                aria-expanded={showSubmitForm}
-                aria-controls="complaint-submit-form"
-              >
-                {showSubmitForm ? 'Close form' : 'New complaint'}
-              </button>
-            </div>
-            {submitSuccess && <p className="success-message submit-feedback" role="status">{submitSuccess}</p>}
-            {showSubmitForm && (
-              <form id="complaint-submit-form" className="submit-form" onSubmit={submitComplaint}>
-                <div className="form-field">
-                  <label htmlFor="business-id">Business ID</label>
-                  <input
-                    id="business-id"
-                    value={businessId}
-                    onChange={(event) => setBusinessId(event.target.value)}
-                    placeholder="Paste an existing business ID"
-                    required
-                  />
-                  <span className="field-hint">Use the MongoDB ID of an existing business.</span>
+              <div className="submit-area">
+                <div className="submit-area-top">
+                  <div>
+                    <strong>Have a new customer complaint?</strong>
+                    <span>
+                      {businesses.length > 0
+                        ? 'Submit it for AI analysis and a reply draft.'
+                        : 'Create a business profile in Settings before submitting complaints.'}
+                    </span>
+                  </div>
+                  {businesses.length > 0 ? (
+                    <button
+                      type="button"
+                      className="submit-button"
+                      onClick={() => {
+                        setShowSubmitForm((shown) => !shown)
+                        setSubmitError('')
+                        setSubmitSuccess('')
+                      }}
+                      aria-expanded={showSubmitForm}
+                      aria-controls="complaint-submit-form"
+                    >
+                      {showSubmitForm ? 'Close form' : 'New complaint'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="submit-button"
+                      onClick={() => setActivePage('settings')}
+                    >
+                      Create business
+                    </button>
+                  )}
                 </div>
-                <div className="form-field">
-                  <label htmlFor="complaint-source">Source</label>
-                  <select
-                    id="complaint-source"
-                    value={newSource}
-                    onChange={(event) => setNewSource(event.target.value)}
-                  >
-                    <option value="email">Email</option>
-                    <option value="whatsapp">WhatsApp</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-                <div className="form-field form-field-wide">
-                  <label htmlFor="complaint-message">Customer message</label>
-                  <textarea
-                    id="complaint-message"
-                    value={newMessage}
-                    onChange={(event) => setNewMessage(event.target.value)}
-                    placeholder="Paste the customer’s complaint here…"
-                    maxLength={5000}
-                    rows={4}
-                    required
-                  />
-                  <span className="field-hint">{newMessage.length}/5000 characters</span>
-                </div>
-                {submitError && <p className="form-error form-field-wide" role="alert">{submitError}</p>}
-                <div className="submit-form-actions form-field-wide">
-                  <span className="field-hint">The generated reply is a draft for your review.</span>
-                  <button type="submit" className="submit-button" disabled={submitting || !newMessage.trim() || !businessId.trim()}>
-                    {submitting ? 'Analyzing…' : 'Analyze complaint'}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
-          <section className="inbox-panel" aria-label="Complaint list">
-            <div className="panel-heading">
-              <div className="panel-title-group">
-                <h2>All complaints</h2>
-                <span className="total-pill">{loading ? '…' : visibleComplaints.length}</span>
-              </div>
-              <label className="search-box">
-                <Icon name="search" size={17} />
-                <input
-                  type="search"
-                  placeholder="Search complaints..."
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  aria-label="Search complaints"
-                />
-                <kbd>/</kbd>
-              </label>
-            </div>
-
-            <div className="filter-toolbar">
-              <div className="filter-label">
-                <span>FILTER BY</span>
-                {activeFilterCount > 0 && <span className="filter-count">{activeFilterCount} active</span>}
-              </div>
-              <div className="filter-controls">
-                <label className="select-wrap">
-                  <span className="sr-only">Filter by category</span>
-                  <select value={category} onChange={(event) => setCategory(event.target.value)}>
-                    {categories.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                </label>
-                <label className="select-wrap">
-                  <span className="sr-only">Filter by urgency</span>
-                  <select value={urgency} onChange={(event) => setUrgency(event.target.value)}>
-                    {urgencies.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                </label>
-                <label className="select-wrap">
-                  <span className="sr-only">Filter by status</span>
-                  <select value={status} onChange={(event) => setStatus(event.target.value)}>
-                    {statuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                </label>
-                {activeFilterCount > 0 && (
-                  <button
-                    className="clear-filters"
-                    type="button"
-                    onClick={() => { setCategory(''); setUrgency(''); setStatus('') }}
-                  >
-                    Clear
-                  </button>
+                {submitSuccess && <p className="success-message submit-feedback" role="status">{submitSuccess}</p>}
+                {showSubmitForm && businesses.length > 0 && (
+                  <form id="complaint-submit-form" className="submit-form" onSubmit={submitComplaint}>
+                    <div className="form-field">
+                      <label htmlFor="business-id">Business</label>
+                      <select
+                        id="business-id"
+                        value={submitBusinessId}
+                        onChange={(event) => setSubmitBusinessId(event.target.value)}
+                        required
+                      >
+                        {businesses.map((business) => (
+                          <option key={business._id} value={business._id}>
+                            {business.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="field-hint">Only businesses owned by your account can be selected.</span>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="complaint-source">Source</label>
+                      <select
+                        id="complaint-source"
+                        value={newSource}
+                        onChange={(event) => setNewSource(event.target.value)}
+                      >
+                        <option value="email">Email</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+                    <div className="form-field form-field-wide">
+                      <label htmlFor="complaint-message">Customer message</label>
+                      <textarea
+                        id="complaint-message"
+                        value={newMessage}
+                        onChange={(event) => setNewMessage(event.target.value)}
+                        placeholder="Paste the customer’s complaint here…"
+                        maxLength={5000}
+                        rows={4}
+                        required
+                      />
+                      <span className="field-hint">{newMessage.length}/5000 characters</span>
+                    </div>
+                    {submitError && <p className="form-error form-field-wide" role="alert">{submitError}</p>}
+                    <div className="submit-form-actions form-field-wide">
+                      <span className="field-hint">The generated reply is a draft for your review.</span>
+                      <button type="submit" className="submit-button" disabled={submitting || !newMessage.trim() || !submitBusinessId.trim()}>
+                        {submitting ? 'Analyzing…' : 'Analyze complaint'}
+                      </button>
+                    </div>
+                  </form>
                 )}
               </div>
-            </div>
 
-            {error ? (
-              <div className="feedback-state error-state" role="alert">
-                <span className="feedback-icon">!</span>
-                <h3>We couldn’t load the inbox</h3>
-                <p>{error}</p>
-                <button type="button" className="text-button" onClick={() => setRefreshKey((key) => key + 1)}>Try again</button>
-              </div>
-            ) : loading ? (
-              <div className="feedback-state" role="status">
-                <span className="loading-spinner" />
-                <h3>Loading complaints</h3>
-                <p>Fetching the latest from your inbox…</p>
-              </div>
-            ) : visibleComplaints.length === 0 ? (
-              <div className="feedback-state">
-                <div className="empty-icon"><Icon name="inbox" size={23} /></div>
-                <h3>{search || activeFilterCount ? 'No matching complaints' : 'Your inbox is clear'}</h3>
-                <p>{search || activeFilterCount ? 'Try adjusting your search or filters.' : 'New customer complaints will show up here.'}</p>
-                {(search || activeFilterCount > 0) && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => { setSearch(''); setCategory(''); setUrgency(''); setStatus('') }}
-                  >
-                    Clear search and filters
-                  </button>
+              <section className="inbox-panel" aria-label="Complaint list">
+                <div className="panel-heading">
+                  <div className="panel-title-group">
+                    <h2>All complaints</h2>
+                    <span className="total-pill">{loading || businessesLoading ? '…' : visibleComplaints.length}</span>
+                  </div>
+                  <label className="search-box">
+                    <Icon name="search" size={17} />
+                    <input
+                      type="search"
+                      placeholder="Search complaints..."
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      aria-label="Search complaints"
+                    />
+                  </label>
+                </div>
+
+                <div className="filter-toolbar">
+                  <div className="filter-label">
+                    <span>FILTER BY</span>
+                    {activeFilterCount > 0 && <span className="filter-count">{activeFilterCount} active</span>}
+                  </div>
+                  <div className="filter-controls">
+                    <label className="select-wrap">
+                      <span className="sr-only">Filter by category</span>
+                      <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                        {categories.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                    </label>
+                    <label className="select-wrap">
+                      <span className="sr-only">Filter by urgency</span>
+                      <select value={urgency} onChange={(event) => setUrgency(event.target.value)}>
+                        {urgencies.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                    </label>
+                    <label className="select-wrap">
+                      <span className="sr-only">Filter by status</span>
+                      <select value={status} onChange={(event) => setStatus(event.target.value)}>
+                        {statuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                    </label>
+                    {activeFilterCount > 0 && (
+                      <button
+                        className="clear-filters"
+                        type="button"
+                        onClick={() => { setCategory(''); setUrgency(''); setStatus('') }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {businessesError ? (
+                  <div className="feedback-state error-state" role="alert">
+                    <span className="feedback-icon">!</span>
+                    <h3>We couldn’t load your workspaces</h3>
+                    <p>{businessesError}</p>
+                    <button type="button" className="text-button" onClick={() => setRefreshKey((key) => key + 1)}>Try again</button>
+                  </div>
+                ) : businessesLoading || loading ? (
+                  <div className="feedback-state" role="status">
+                    <span className="loading-spinner" />
+                    <h3>Loading complaints</h3>
+                    <p>Fetching the latest from your workspace…</p>
+                  </div>
+                ) : !activeBusinessId ? (
+                  <div className="feedback-state">
+                    <div className="empty-icon"><Icon name="building" size={23} /></div>
+                    <h3>No business profile yet</h3>
+                    <p>Create a business profile in Settings to start organizing complaints for your workspace.</p>
+                    <button type="button" className="text-button" onClick={() => setActivePage('settings')}>
+                      Create business profile
+                    </button>
+                  </div>
+                ) : error ? (
+                  <div className="feedback-state error-state" role="alert">
+                    <span className="feedback-icon">!</span>
+                    <h3>We couldn’t load the inbox</h3>
+                    <p>{error}</p>
+                    <button type="button" className="text-button" onClick={() => setRefreshKey((key) => key + 1)}>Try again</button>
+                  </div>
+                ) : visibleComplaints.length === 0 ? (
+                  <div className="feedback-state">
+                    <div className="empty-icon"><Icon name="inbox" size={23} /></div>
+                    <h3>{search || activeFilterCount ? 'No matching complaints' : 'Your inbox is clear'}</h3>
+                    <p>{search || activeFilterCount ? 'Try adjusting your search or filters.' : 'New customer complaints for this business will show up here.'}</p>
+                    {(search || activeFilterCount > 0) && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => { setSearch(''); setCategory(''); setUrgency(''); setStatus('') }}
+                      >
+                        Clear search and filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="complaint-list">
+                    {visibleComplaints.map((complaint) => (
+                      <ComplaintCard
+                        key={complaint._id || complaint.id}
+                        complaint={complaint}
+                        onReplyUpdated={updateComplaintReply}
+                      />
+                    ))}
+                  </div>
                 )}
-              </div>
-            ) : (
-              <div className="complaint-list">
-                {visibleComplaints.map((complaint) => (
-                  <ComplaintCard
-                    key={complaint._id || complaint.id}
-                    complaint={complaint}
-                    onReplyUpdated={updateComplaintReply}
-                  />
-                ))}
-              </div>
-            )}
 
-            {!loading && !error && visibleComplaints.length > 0 && (
-              <div className="list-footer">
-                Showing <strong>{visibleComplaints.length}</strong> complaint{visibleComplaints.length === 1 ? '' : 's'}
-                {search && complaints.length !== visibleComplaints.length && <> matching <strong>“{search}”</strong></>}
-              </div>
-            )}
-          </section>
+                {!businessesLoading && !loading && !error && visibleComplaints.length > 0 && (
+                  <div className="list-footer">
+                    Showing <strong>{visibleComplaints.length}</strong> complaint{visibleComplaints.length === 1 ? '' : 's'}
+                    {search && complaints.length !== visibleComplaints.length && <> matching <strong>“{search}”</strong></>}
+                  </div>
+                )}
+              </section>
             </>
           )}
           <footer className="page-footer"><span>COMPLIQ</span><span>Customer conversations, handled thoughtfully.</span></footer>

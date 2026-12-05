@@ -1,9 +1,9 @@
 const { z } = require("zod");
 const mongoose = require("mongoose");
-const Business = require("../models/Business");
 const Complaint = require("../models/Complaint");
 const { analyzeComplaint } = require("../analysis");
 const checkReplySafety = require("./replySafety");
+const { findOwnedBusiness } = require("./tenantScope");
 
 const ComplaintInputSchema = z.strictObject({
   businessId: z
@@ -20,11 +20,15 @@ function pipelineError(message, statusCode) {
   return error;
 }
 
-async function processComplaint(input) {
+async function processComplaint(input, ownerId) {
+  if (!ownerId) {
+    throw pipelineError("Authentication required", 401);
+  }
+
   const parsed = ComplaintInputSchema.parse(input);
   const normalizedMessage = parsed.message.replace(/\r\n?/g, "\n").trim();
 
-  const business = await Business.findById(parsed.businessId).select("_id");
+  const business = await findOwnedBusiness(ownerId, parsed.businessId);
 
   if (!business) {
     throw pipelineError("Business not found", 404);

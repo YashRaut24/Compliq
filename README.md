@@ -60,7 +60,7 @@ npm install
 Copy-Item ..\.env.example .env
 ```
 
-Edit `server/.env` and set `MONGODB_URI` and `GROQ_API_KEY`. `GROQ_MODEL` is optional; the server defaults to `llama-3.3-70b-versatile`. Keep your API key private and do not commit `.env`.
+Edit `server/.env` and set `MONGODB_URI`, `JWT_SECRET`, and `GROQ_API_KEY`. `GROQ_MODEL` is optional; the server defaults to `llama-3.3-70b-versatile`. Keep your secrets private and do not commit `.env`.
 
 Start the backend:
 
@@ -83,23 +83,27 @@ npm run dev
 
 Open the Vite URL shown in the terminal (normally `http://localhost:5173`). The API allows that origin by default. To use a different frontend origin, set `CLIENT_ORIGIN` in `server/.env`.
 
-In the app, open **Settings** to create a business profile. Its ID is remembered in that browser and used when submitting complaints.
+In the app, sign up or sign in, then open **Settings** to create a business profile. Its ID is remembered in that browser and used to scope your inbox, dashboard, and submitted complaints.
 
 ## API overview
 
-All API paths are relative to `/api`, except `/health`.
+All API paths are relative to `/api`, except `/health`. Protected endpoints require an `Authorization: Bearer <token>` header and scope access to businesses owned by the signed-in user.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Check server health. |
-| `GET` | `/api/complaints` | List complaints; optional `category`, `urgency`, and `status` filters. |
-| `POST` | `/api/complaints` | Analyze and create a complaint. Requires `businessId` and `message`; `source` is optional (`whatsapp`, `email`, or `other`). |
+| `GET` | `/health` | Check server and database health. |
+| `POST` | `/api/auth/register` | Create an account and return a JWT and user profile. |
+| `POST` | `/api/auth/login` | Sign in with email and password and return a JWT. |
+| `GET` | `/api/auth/me` | Return the signed-in user profile. |
+| `GET` | `/api/complaints` | List complaints owned by the user; optional `businessId`, `category`, `urgency`, and `status` filters. |
+| `POST` | `/api/complaints` | Analyze and create a complaint for an owned business. Requires `businessId` and `message`; `source` is optional (`whatsapp`, `email`, or `other`). |
 | `POST` | `/api/complaints/bulk` | Upload a CSV as multipart form field `file`. Requires `businessId,message,source` headers; accepts up to 10 rows and a 1 MB file. |
-| `PATCH` | `/api/complaints/:id/reply` | Update a complaint's `replyDraft`, subject to the safety check. |
-| `GET` | `/api/stats` | Get complaint totals and category, priority, status, and sentiment breakdowns. |
-| `GET` | `/api/businesses/:id` | Load a business profile. |
-| `POST` | `/api/businesses` | Create a business profile with `name` and optional `industry`. |
-| `PATCH` | `/api/businesses/:id` | Update a business profile. |
+| `PATCH` | `/api/complaints/:id/reply` | Update an owned complaint's `replyDraft`, subject to the safety check. |
+| `GET` | `/api/stats` | Get complaint totals and category, priority, status, and sentiment breakdowns (optional `businessId` filter). |
+| `GET` | `/api/businesses` | List business profiles owned by the user. |
+| `GET` | `/api/businesses/:id` | Load an owned business profile. |
+| `POST` | `/api/businesses` | Create a business profile owned by the signed-in user. |
+| `PATCH` | `/api/businesses/:id` | Update an owned business profile. |
 
 Example complaint request:
 

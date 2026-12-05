@@ -10,9 +10,12 @@ const multer = require("multer");
 
 const app = express();
 const port = process.env.PORT || 3000;
+const authRoutes = require("./routes/authRoutes");
 const complaintRoutes = require("./routes/complaintRoutes");
 const statsRoutes = require("./routes/statsRoutes");
 const businessRoutes = require("./routes/businessRoutes");
+const { requireAuth } = require("./middleware/authMiddleware");
+const { getJwtSecret } = require("./services/auth");
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
   .split(",")
@@ -27,11 +30,20 @@ const apiLimiter = rateLimit({
   message: { message: "Too many requests, please try again later." },
 });
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many authentication attempts, please try again later." },
+});
+
 const aiComplaintLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 40,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  keyGenerator: (req) => req.user.id,
   message: { message: "Too many complaint submissions, please try again later." },
 });
 
@@ -52,12 +64,17 @@ app.use(
 );
 
 app.use("/api", apiLimiter);
+app.post("/api/auth/login", authLimiter);
+app.post("/api/auth/register", authLimiter);
+app.use("/api/auth", authRoutes);
+
+app.use("/api/complaints", requireAuth);
 app.post("/api/complaints", aiComplaintLimiter);
 app.post("/api/complaints/bulk", aiComplaintLimiter);
 
 app.use("/api/complaints", complaintRoutes);
-app.use("/api/stats", statsRoutes);
-app.use("/api/businesses", businessRoutes);
+app.use("/api/stats", requireAuth, statsRoutes);
+app.use("/api/businesses", requireAuth, businessRoutes);
 
 app.get("/health", (_req, res) => {
   const isDbConnected = mongoose.connection.readyState === 1;
@@ -82,9 +99,10 @@ app.use((err, _req, res, _next) => {
 
 async function startServer() {
   try {
+    getJwtSecret();
     await connectDB();
 
-    app.listen(port, () => {
+    return app.listen(port, () => {
       console.log(`Server listening on port ${port}`);
     });
   } catch (error) {
@@ -93,4 +111,8 @@ async function startServer() {
   }
 }
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { app, startServer };

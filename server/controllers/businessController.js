@@ -16,8 +16,17 @@ const BusinessUpdateSchema = z
     message: "At least one business field is required",
   });
 
-exports.getBusinesses = (_req, res) => {
-  res.status(501).json({ message: "Not implemented" });
+exports.getBusinesses = async (req, res) => {
+  try {
+    const businesses = await Business.find({ owner: req.user.id })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.status(200).json({ businesses });
+  } catch (error) {
+    console.error("Failed to fetch businesses:", error);
+    res.status(500).json({ message: "Failed to fetch businesses" });
+  }
 };
 
 exports.getBusiness = async (req, res) => {
@@ -26,7 +35,10 @@ exports.getBusiness = async (req, res) => {
   }
 
   try {
-    const business = await Business.findById(req.params.id).lean();
+    const business = await Business.findOne({
+      _id: req.params.id,
+      owner: req.user.id,
+    }).lean();
 
     if (!business) {
       return res.status(404).json({ message: "Business not found" });
@@ -42,7 +54,10 @@ exports.getBusiness = async (req, res) => {
 exports.createBusiness = async (req, res) => {
   try {
     const input = BusinessInputSchema.parse(req.body);
-    const business = await Business.create(input);
+    const business = await Business.create({
+      ...input,
+      owner: req.user.id,
+    });
     res.status(201).json({ business });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -76,8 +91,8 @@ exports.updateBusiness = async (req, res) => {
   }
 
   try {
-    const business = await Business.findByIdAndUpdate(
-      req.params.id,
+    const business = await Business.findOneAndUpdate(
+      { _id: req.params.id, owner: req.user.id },
       { $set: input },
       { new: true, runValidators: true },
     ).lean();

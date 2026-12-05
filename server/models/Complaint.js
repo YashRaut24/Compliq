@@ -47,6 +47,6 @@ const complaintSchema = new mongoose.Schema(
 
 complaintSchema.index({ createdAt: -1 });
 complaintSchema.index({ business: 1, createdAt: -1 });
-complaintSchema.index({ issueType: 1, priority: 1, status: 1 });
+complaintSchema.index({ business: 1, issueType: 1, priority: 1, status: 1 });
 
 module.exports = mongoose.model("Complaint", complaintSchema);
