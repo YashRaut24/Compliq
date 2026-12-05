@@ -5,10 +5,13 @@
   "license": "ISC",
   "author": "",
   "type": "commonjs",
-  "main": "index.js",
+  "main": "app.js",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "start": "node app.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test services/replySafety.test.js"
   },
   "keywords": [],
   "dependencies": {
@@ -16,7 +19,9 @@
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "groq-sdk": "^1.6.0",
+    "helmet": "^8.3.0",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
     "zod": "^4.6.7"

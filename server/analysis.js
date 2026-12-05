@@ -100,6 +100,12 @@ function buildAnalysisPrompt(message, refundPolicy) {
   ].join("\n");
 }
 
+function stripJsonCodeFences(rawText) {
+  const trimmed = rawText.trim();
+  const fenceMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenceMatch ? fenceMatch[1].trim() : trimmed;
+}
+
 async function analyzeComplaint(
     message,
     refundPolicy = DEFAULT_REFUND_POLICY
@@ -126,7 +132,7 @@ async function analyzeComplaint(
     const response = await generateText(prompt + retryInstruction);
 
     try {
-      result = JSON.parse(response);
+      result = JSON.parse(stripJsonCodeFences(response));
       break;
     } catch {
       if (attempt === maxAttempts) {
