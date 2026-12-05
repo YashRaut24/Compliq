@@ -95,10 +95,14 @@ All API paths are relative to `/api`, except `/health`. Protected endpoints requ
 | `POST` | `/api/auth/register` | Create an account and return a JWT and user profile. |
 | `POST` | `/api/auth/login` | Sign in with email and password and return a JWT. |
 | `GET` | `/api/auth/me` | Return the signed-in user profile. |
-| `GET` | `/api/complaints` | List complaints owned by the user; optional `businessId`, `category`, `urgency`, and `status` filters. |
+| `GET` | `/api/complaints` | List complaints owned by the user with pagination; optional `businessId`, `category`, `urgency`, `status`, `search`, `page`, and `limit` query parameters. |
 | `POST` | `/api/complaints` | Analyze and create a complaint for an owned business. Requires `businessId` and `message`; `source` is optional (`whatsapp`, `email`, or `other`). |
 | `POST` | `/api/complaints/bulk` | Upload a CSV as multipart form field `file`. Requires `businessId,message,source` headers; accepts up to 10 rows and a 1 MB file. |
-| `PATCH` | `/api/complaints/:id/reply` | Update an owned complaint's `replyDraft`, subject to the safety check. |
+| `PATCH` | `/api/complaints/:id` | Update an owned complaint's `status`, `issueType`, or `priority`. |
+| `DELETE` | `/api/complaints/:id` | Delete an owned complaint. |
+| `PATCH` | `/api/complaints/:id/reply` | Update an owned complaint's `replyDraft`, subject to the safety check (resets reply status to `draft`). |
+| `POST` | `/api/complaints/:id/reply/approve` | Approve an owned complaint's `replyDraft` after safety validation. |
+| `POST` | `/api/complaints/:id/reply/send` | Record reply delivery (`email`, `whatsapp`, or `other`) and optionally resolve the complaint. |
 | `GET` | `/api/stats` | Get complaint totals and category, priority, status, and sentiment breakdowns (optional `businessId` filter). |
 | `GET` | `/api/businesses` | List business profiles owned by the user. |
 | `GET` | `/api/businesses/:id` | Load an owned business profile. |

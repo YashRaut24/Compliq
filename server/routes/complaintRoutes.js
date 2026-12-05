@@ -11,6 +11,10 @@ const upload = multer({
 router.get("/", complaintController.getComplaints);
 router.post("/", complaintController.createComplaint);
 router.post("/bulk", upload.single("file"), complaintController.uploadComplaints);
+router.patch("/:id", complaintController.updateComplaint);
+router.delete("/:id", complaintController.deleteComplaint);
 router.patch("/:id/reply", complaintController.updateComplaintReply);
+router.post("/:id/reply/approve", complaintController.approveComplaintReply);
+router.post("/:id/reply/send", complaintController.sendComplaintReply);
 
 module.exports = router;

@@ -1281,12 +1281,8 @@
   letter-spacing: -0.5px;
 }
 
-.chart-card-status {
-  grid-column: 1 / -1;
-}
-
 .chart-area-status {
-  height: 205px;
+  height: 225px;
 }
 
 .dashboard-feedback,
@@ -1368,6 +1364,11 @@
 }
 
 .list-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 13px 22px;
   color: #8b938d;
   background: #fcfcfb;
@@ -1894,4 +1895,257 @@
   display: flex;
   gap: 10px;
   margin-top: 6px;
+}
+
+.submit-area-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-upload-panel {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+  padding-top: 17px;
+  border-top: 1px solid #eef0ec;
+}
+
+.bulk-upload-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #f8faf6;
+  border: 1px solid #e8ede3;
+  border-radius: 8px;
+}
+
+.bulk-upload-info strong {
+  color: #354139;
+  font-size: 11px;
+}
+
+.bulk-upload-info p {
+  margin: 4px 0 0;
+  color: #748078;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.bulk-upload-info code {
+  padding: 1px 4px;
+  color: #31483b;
+  background: #eaf0e4;
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 9px;
+}
+
+.bulk-upload-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.bulk-upload-form .form-field {
+  flex: 1 1 240px;
+}
+
+.bulk-upload-form input[type='file'] {
+  padding: 7px 9px;
+  height: auto;
+  font-size: 10px;
+}
+
+.bulk-report {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #fafbf9;
+  border: 1px solid #e7eae5;
+  border-radius: 8px;
+}
+
+.bulk-report-summary strong {
+  color: #303a35;
+  font-size: 11px;
+}
+
+.bulk-results-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bulk-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.bulk-result-ok {
+  color: #466849;
+  background: #eef6ee;
+}
+
+.bulk-result-fail {
+  color: #964139;
+  background: #fbefed;
+}
+
+.bulk-row-num {
+  font-family: ui-monospace, monospace;
+  font-weight: 650;
+}
+
+.card-triage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.triage-select-wrap select {
+  height: 26px;
+  padding: 0 8px;
+  color: #4d5952;
+  background: #f9faf8;
+  border: 1px solid #e2e6e0;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.triage-select-wrap select:focus-visible {
+  outline: 2px solid #78916c;
+  outline-offset: 1px;
+}
+
+.delete-button,
+.danger-button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.delete-button {
+  color: #9e4c44;
+  background: #fdf4f3;
+  border: 1px solid #f2dad7;
+}
+
+.delete-button:hover:not(:disabled) {
+  background: #fae8e6;
+}
+
+.danger-button {
+  color: #fff;
+  background: #b74a40;
+  border: 1px solid #a23d34;
+}
+
+.delete-confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.triage-error {
+  margin-top: 8px;
+}
+
+.reply-heading-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reply-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reply-status-badge {
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 8px;
+}
+
+.reply-status-draft {
+  color: #6b746d;
+  background: #eff1ee;
+}
+
+.reply-status-approved {
+  color: #7d6429;
+  background: #fbf3df;
+}
+
+.reply-status-sent {
+  color: #466e5c;
+  background: #e7f4ed;
+}
+
+.reply-timestamp {
+  color: #939b95;
+  font-size: 9px;
+}
+
+.reply-send-button {
+  padding: 4px 9px;
+  color: #f7faef;
+  background: #31483b;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.reply-send-button:hover:not(:disabled) {
+  background: #263b30;
+}
+
+.reply-send-button:disabled,
+.reply-edit-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pagination-controls .secondary-button {
+  min-height: 28px;
+  padding: 0 10px;
+}
+
+.pagination-page {
+  color: #59645d;
+  font-size: 10px;
+  font-weight: 600;
 }

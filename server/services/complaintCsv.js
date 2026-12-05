@@ -32,7 +32,15 @@ function parseComplaintCsv(buffer) {
   }
 
   return rows.map((row) =>
-    Object.fromEntries(headers.map((header, index) => [header, row[index]]))
+    Object.fromEntries(
+      headers.map((header, index) => {
+        const value = row[index];
+        if (header === "source" && value === "") {
+          return [header, undefined];
+        }
+        return [header, value];
+      })
+    )
   );
 }
 

@@ -127,9 +127,26 @@ export function isComplaint(value) {
     typeof value === 'object' &&
     (typeof value._id === 'string' || typeof value.id === 'string') &&
     typeof value.message === 'string' &&
-    ['issueType', 'source', 'replyDraft'].every(
+    ['issueType', 'source', 'replyDraft', 'replyStatus'].every(
       (key) => value[key] === undefined || typeof value[key] === 'string',
     )
+  )
+}
+
+export function isPagination(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Number.isInteger(value.page) &&
+    value.page >= 1 &&
+    Number.isInteger(value.limit) &&
+    value.limit >= 1 &&
+    Number.isInteger(value.total) &&
+    value.total >= 0 &&
+    Number.isInteger(value.totalPages) &&
+    value.totalPages >= 0 &&
+    typeof value.hasNextPage === 'boolean' &&
+    typeof value.hasPrevPage === 'boolean'
   )
 }
 

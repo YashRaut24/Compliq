@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import {
   Bar,
@@ -22,12 +22,14 @@ import {
   isBusiness,
   isComplaint,
   isDashboardStats,
+  isPagination,
   isUser,
   setStoredAuthToken,
   setStoredBusinessId,
   setUnauthorizedHandler,
 } from './api'
 import { AuthPage } from './AuthPage'
+import { BulkCsvForm } from './BulkCsvForm'
 import './App.css'
 
 const categories = [
@@ -54,6 +56,23 @@ const statuses = [
 ]
 
 const categoryColors = ['#d3a66d', '#88a7c7', '#cd827a', '#9ca89c']
+
+const sentiments = [
+  { value: 'positive', label: 'Positive', color: '#6f9d73' },
+  { value: 'neutral', label: 'Neutral', color: '#9ca89c' },
+  { value: 'negative', label: 'Negative', color: '#cd827a' },
+]
+
+const COMPLAINTS_PAGE_SIZE = 20
+
+const emptyPagination = {
+  page: 1,
+  limit: COMPLAINTS_PAGE_SIZE,
+  total: 0,
+  totalPages: 0,
+  hasNextPage: false,
+  hasPrevPage: false,
+}
 
 const chartTooltipStyle = {
   border: '1px solid #e7eae5',
@@ -177,6 +196,11 @@ function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSettings })
   const statusData = statuses.slice(1).map(({ value, label }) => ({
     name: label,
     count: stats?.byStatus?.[value] || 0,
+  }))
+  const sentimentData = sentiments.map(({ value, label, color }) => ({
+    name: label,
+    count: stats?.bySentiment?.[value] || 0,
+    color,
   }))
   const hasComplaints = (stats?.total || 0) > 0
 
@@ -303,6 +327,28 @@ function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSettings })
                       <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 10 }} />
                       <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
                       <Bar dataKey="count" name="Complaints" fill="#9aab8f" radius={[5, 5, 0, 0]} barSize={35} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              <section className="chart-card">
+                <div className="chart-heading">
+                  <div><h2>Sentiment breakdown</h2><p>Customer emotional tone</p></div>
+                  <span className="chart-mark">04</span>
+                </div>
+                <div className="chart-area chart-area-status">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={sentimentData} margin={{ top: 14, right: 8, bottom: 0, left: -18 }}>
+                      <CartesianGrid stroke="#edf0eb" vertical={false} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 10 }} />
+                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 10 }} />
+                      <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
+                      <Bar dataKey="count" name="Complaints" radius={[5, 5, 0, 0]} barSize={35}>
+                        {sentimentData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -554,19 +600,57 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
   )
 }
 
-function ComplaintCard({ complaint, onReplyUpdated }) {
+function ComplaintCard({ complaint, onComplaintUpdated, onComplaintDeleted }) {
   const id = complaint._id || complaint.id
   const [editingReply, setEditingReply] = useState(false)
   const [replyDraft, setReplyDraft] = useState(complaint.replyDraft || '')
   const [savingReply, setSavingReply] = useState(false)
+  const [replyActionLoading, setReplyActionLoading] = useState(false)
   const [replyError, setReplyError] = useState('')
-  const [replySaved, setReplySaved] = useState(false)
+  const [replyNotice, setReplyNotice] = useState('')
+  const [copiedReply, setCopiedReply] = useState(false)
+
+  const [triageSaving, setTriageSaving] = useState(false)
+  const [triageError, setTriageError] = useState('')
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  const replyStatus = complaint.replyStatus || 'draft'
+
+  async function updateTriageField(field, value) {
+    setTriageSaving(true)
+    setTriageError('')
+    try {
+      const response = await api.patch(`/complaints/${id}`, { [field]: value })
+      if (!isComplaint(response.data?.complaint)) {
+        throw new Error('The server did not confirm the complaint update.')
+      }
+      onComplaintUpdated(response.data.complaint)
+    } catch (requestError) {
+      setTriageError(getRequestErrorMessage(requestError, 'Could not update complaint.'))
+    } finally {
+      setTriageSaving(false)
+    }
+  }
+
+  async function deleteComplaint() {
+    setDeleting(true)
+    setTriageError('')
+    try {
+      await api.delete(`/complaints/${id}`)
+      onComplaintDeleted(id)
+    } catch (requestError) {
+      setTriageError(getRequestErrorMessage(requestError, 'Could not delete complaint.'))
+      setDeleting(false)
+      setConfirmingDelete(false)
+    }
+  }
 
   async function saveReply(event) {
     event.preventDefault()
     setSavingReply(true)
     setReplyError('')
-    setReplySaved(false)
+    setReplyNotice('')
 
     try {
       const response = await api.patch(
@@ -576,13 +660,64 @@ function ComplaintCard({ complaint, onReplyUpdated }) {
       if (!isComplaint(response.data?.complaint) || typeof response.data.complaint.replyDraft !== 'string') {
         throw new Error('The server did not confirm the saved reply draft.')
       }
-      onReplyUpdated(response.data.complaint)
+      onComplaintUpdated(response.data.complaint)
       setEditingReply(false)
-      setReplySaved(true)
+      setReplyNotice('Draft saved.')
     } catch (requestError) {
       setReplyError(getRequestErrorMessage(requestError, 'Could not save this reply. Please try again.'))
     } finally {
       setSavingReply(false)
+    }
+  }
+
+  async function approveReply() {
+    setReplyActionLoading(true)
+    setReplyError('')
+    setReplyNotice('')
+    try {
+      const response = await api.post(`/complaints/${id}/reply/approve`)
+      if (!isComplaint(response.data?.complaint)) {
+        throw new Error('The server did not confirm reply approval.')
+      }
+      onComplaintUpdated(response.data.complaint)
+      setReplyNotice('Reply approved and ready to send.')
+    } catch (requestError) {
+      setReplyError(getRequestErrorMessage(requestError, 'Could not approve this reply.'))
+    } finally {
+      setReplyActionLoading(false)
+    }
+  }
+
+  async function sendReply() {
+    setReplyActionLoading(true)
+    setReplyError('')
+    setReplyNotice('')
+    try {
+      const channel = complaint.source || 'other'
+      const response = await api.post(`/complaints/${id}/reply/send`, {
+        channel,
+        markResolved: true,
+      })
+      if (!isComplaint(response.data?.complaint)) {
+        throw new Error('The server did not confirm reply delivery.')
+      }
+      onComplaintUpdated(response.data.complaint)
+      setReplyNotice(`Marked as sent via ${titleCase(channel)} and resolved.`)
+    } catch (requestError) {
+      setReplyError(getRequestErrorMessage(requestError, 'Could not mark this reply as sent.'))
+    } finally {
+      setReplyActionLoading(false)
+    }
+  }
+
+  async function copyReply() {
+    if (!complaint.replyDraft) return
+    try {
+      await navigator.clipboard.writeText(complaint.replyDraft)
+      setCopiedReply(true)
+      window.setTimeout(() => setCopiedReply(false), 1800)
+    } catch {
+      setReplyError('Could not copy reply to clipboard.')
     }
   }
 
@@ -616,23 +751,149 @@ function ComplaintCard({ complaint, onReplyUpdated }) {
             </span>
             {id && <><span className="meta-divider" /><span className="complaint-id">#{String(id).slice(-6)}</span></>}
           </div>
-        </div>
-        <section className="reply-editor" aria-label="Reply draft">
-          <div className="reply-editor-heading">
-            <span className="reply-label">REPLY DRAFT</span>
-            {!editingReply && (
+
+          <div className="card-triage-controls">
+            <label className="triage-select-wrap">
+              <span className="sr-only">Complaint category</span>
+              <select
+                aria-label="Complaint category"
+                value={complaint.issueType || 'other'}
+                disabled={triageSaving || deleting}
+                onChange={(event) => updateTriageField('issueType', event.target.value)}
+              >
+                {categories.slice(1).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="triage-select-wrap">
+              <span className="sr-only">Complaint priority</span>
+              <select
+                aria-label="Complaint priority"
+                value={complaint.priority || 'normal'}
+                disabled={triageSaving || deleting}
+                onChange={(event) => updateTriageField('priority', event.target.value)}
+              >
+                {urgencies.slice(1).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="triage-select-wrap">
+              <span className="sr-only">Complaint status</span>
+              <select
+                aria-label="Complaint status"
+                value={complaint.status || 'new'}
+                disabled={triageSaving || deleting}
+                onChange={(event) => updateTriageField('status', event.target.value)}
+              >
+                {statuses.slice(1).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {confirmingDelete ? (
+              <div className="delete-confirm-group">
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={deleteComplaint}
+                  disabled={deleting}
+                >
+                  {deleting ? 'Deleting…' : 'Confirm'}
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={deleting}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                className="reply-edit-button"
-                onClick={() => {
-                  setReplyDraft(complaint.replyDraft || '')
-                  setReplyError('')
-                  setReplySaved(false)
-                  setEditingReply(true)
-                }}
+                className="delete-button"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={triageSaving || deleting}
               >
-                {complaint.replyDraft ? 'Edit draft' : 'Add draft'}
+                Delete
               </button>
+            )}
+          </div>
+        </div>
+        {triageError && <p className="form-error triage-error" role="alert">{triageError}</p>}
+
+        <section className="reply-editor" aria-label="Reply draft">
+          <div className="reply-editor-heading">
+            <div className="reply-heading-left">
+              <span className="reply-label">REPLY DRAFT</span>
+              <span className={`badge reply-status-badge reply-status-${replyStatus}`}>
+                {replyStatus === 'sent'
+                  ? `Sent via ${titleCase(complaint.replySentChannel || complaint.source || 'other')}`
+                  : titleCase(replyStatus)}
+              </span>
+              {replyStatus === 'sent' && complaint.replySentAt && (
+                <span className="reply-timestamp">{formatDate(complaint.replySentAt)}</span>
+              )}
+              {replyStatus === 'approved' && complaint.replyApprovedAt && (
+                <span className="reply-timestamp">Approved {formatDate(complaint.replyApprovedAt)}</span>
+              )}
+            </div>
+            {!editingReply && (
+              <div className="reply-heading-actions">
+                {complaint.replyDraft && (
+                  <button
+                    type="button"
+                    className="reply-edit-button"
+                    onClick={copyReply}
+                    disabled={replyActionLoading}
+                  >
+                    {copiedReply ? 'Copied' : 'Copy'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="reply-edit-button"
+                  onClick={() => {
+                    setReplyDraft(complaint.replyDraft || '')
+                    setReplyError('')
+                    setReplyNotice('')
+                    setEditingReply(true)
+                  }}
+                  disabled={replyActionLoading}
+                >
+                  {complaint.replyDraft ? 'Edit draft' : 'Add draft'}
+                </button>
+                {complaint.replyDraft && replyStatus === 'draft' && (
+                  <button
+                    type="button"
+                    className="reply-edit-button"
+                    onClick={approveReply}
+                    disabled={replyActionLoading}
+                  >
+                    {replyActionLoading ? 'Working…' : 'Approve'}
+                  </button>
+                )}
+                {complaint.replyDraft && replyStatus !== 'sent' && (
+                  <button
+                    type="button"
+                    className="reply-send-button"
+                    onClick={sendReply}
+                    disabled={replyActionLoading}
+                  >
+                    {replyActionLoading ? 'Sending…' : 'Mark sent & resolve'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
           {editingReply ? (
@@ -666,7 +927,8 @@ function ComplaintCard({ complaint, onReplyUpdated }) {
               {complaint.replyDraft
                 ? <p className="reply-draft-text">{complaint.replyDraft}</p>
                 : <p className="reply-placeholder">No reply draft yet.</p>}
-              {replySaved && <p className="success-message" role="status">Draft saved.</p>}
+              {replyError && <p className="form-error" role="alert">{replyError}</p>}
+              {replyNotice && <p className="success-message" role="status">{replyNotice}</p>}
             </>
           )}
         </section>
@@ -689,16 +951,20 @@ function App() {
   const [businessesError, setBusinessesError] = useState('')
   const [activeBusinessId, setActiveBusinessId] = useState(getStoredBusinessId)
 
+  const searchInputRef = useRef(null)
   const [complaints, setComplaints] = useState([])
+  const [pagination, setPagination] = useState(emptyPagination)
+  const [page, setPage] = useState(1)
   const [category, setCategory] = useState('')
   const [urgency, setUrgency] = useState('')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const [showSubmitForm, setShowSubmitForm] = useState(false)
+  const [submitMode, setSubmitMode] = useState(null)
   const [submitBusinessId, setSubmitBusinessId] = useState(getStoredBusinessId)
   const [newMessage, setNewMessage] = useState('')
   const [newSource, setNewSource] = useState('email')
@@ -716,7 +982,9 @@ function App() {
     setActiveBusinessId('')
     setSubmitBusinessId('')
     setComplaints([])
-    setShowSubmitForm(false)
+    setPagination(emptyPagination)
+    setPage(1)
+    setSubmitMode(null)
     setSubmitError('')
     setSubmitSuccess('')
     setError('')
@@ -841,15 +1109,54 @@ function App() {
   }, [authStatus, refreshKey])
 
   useEffect(() => {
+    const trimmed = search.trim()
+    if (trimmed === debouncedSearch) return undefined
+
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+      setPage(1)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [search, debouncedSearch])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || activePage !== 'inbox') return undefined
+
+    function onKeyDown(event) {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      event.preventDefault()
+      searchInputRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [authStatus, activePage])
+
+  useEffect(() => {
     if (authStatus !== 'authenticated' || businessesLoading || !activeBusinessId) {
       return undefined
     }
 
     const controller = new AbortController()
-    const params = { businessId: activeBusinessId }
+    const params = {
+      businessId: activeBusinessId,
+      page,
+      limit: COMPLAINTS_PAGE_SIZE,
+    }
     if (category) params.category = category
     if (urgency) params.urgency = urgency
     if (status) params.status = status
+    if (debouncedSearch) params.search = debouncedSearch
 
     async function loadComplaints() {
       setLoading(true)
@@ -859,10 +1166,15 @@ function App() {
           params,
           signal: controller.signal,
         })
-        if (!Array.isArray(response.data?.complaints) || !response.data.complaints.every(isComplaint)) {
+        if (
+          !Array.isArray(response.data?.complaints) ||
+          !response.data.complaints.every(isComplaint) ||
+          !isPagination(response.data?.pagination)
+        ) {
           throw new Error('The server returned an invalid complaint list.')
         }
         setComplaints(response.data.complaints)
+        setPagination(response.data.pagination)
       } catch (requestError) {
         if (controller.signal.aborted) return
         setError(getRequestErrorMessage(
@@ -876,17 +1188,17 @@ function App() {
 
     loadComplaints()
     return () => controller.abort()
-  }, [authStatus, businessesLoading, activeBusinessId, category, urgency, status, refreshKey])
-
-  const visibleComplaints = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    if (!query) return complaints
-    return complaints.filter((complaint) =>
-      [complaint.message, complaint.issueType, complaint.source, complaint.replyDraft]
-        .filter(Boolean)
-        .some((value) => value.toLowerCase().includes(query)),
-    )
-  }, [complaints, search])
+  }, [
+    authStatus,
+    businessesLoading,
+    activeBusinessId,
+    category,
+    urgency,
+    status,
+    debouncedSearch,
+    page,
+    refreshKey,
+  ])
 
   const activeBusiness = useMemo(
     () => businesses.find((item) => item._id === activeBusinessId) || null,
@@ -909,6 +1221,8 @@ function App() {
     setSubmitBusinessId(nextBusinessId)
     setStoredBusinessId(nextBusinessId)
     setComplaints([])
+    setPagination(emptyPagination)
+    setPage(1)
     setError('')
     setSubmitError('')
     setSubmitSuccess('')
@@ -925,6 +1239,7 @@ function App() {
     setActiveBusinessId(business._id)
     setSubmitBusinessId(business._id)
     setStoredBusinessId(business._id)
+    setPage(1)
   }
 
   async function submitComplaint(event) {
@@ -940,11 +1255,12 @@ function App() {
         source: newSource,
       })
       setNewMessage('')
-      setShowSubmitForm(false)
+      setSubmitMode(null)
       setSubmitSuccess('Complaint submitted. Its analysis and reply draft are ready.')
       if (submitBusinessId && submitBusinessId !== activeBusinessId) {
         handleSelectBusiness(submitBusinessId)
       }
+      setPage(1)
       setRefreshKey((key) => key + 1)
     } catch (requestError) {
       setSubmitError(getRequestErrorMessage(requestError, 'Could not submit the complaint. Please try again.'))
@@ -953,13 +1269,29 @@ function App() {
     }
   }
 
-  function updateComplaintReply(updatedComplaint) {
+  function updateComplaintInList(updatedComplaint) {
     const updatedId = updatedComplaint._id || updatedComplaint.id
     setComplaints((current) =>
       current.map((complaint) =>
         (complaint._id || complaint.id) === updatedId ? updatedComplaint : complaint,
       ),
     )
+  }
+
+  function deleteComplaintFromList(deletedId) {
+    const remainingOnPage = complaints.length - 1
+    setComplaints((current) =>
+      current.filter((complaint) => (complaint._id || complaint.id) !== deletedId),
+    )
+    setPagination((current) => ({
+      ...current,
+      total: Math.max(0, current.total - 1),
+    }))
+    if (remainingOnPage === 0 && page > 1) {
+      setPage((currentPage) => Math.max(1, currentPage - 1))
+    } else {
+      setRefreshKey((key) => key + 1)
+    }
   }
 
   if (authStatus === 'checking') {
@@ -1068,7 +1400,7 @@ function App() {
           >
             <Icon name="inbox" />
             <span>Inbox</span>
-            <span className="nav-count">{complaints.length}</span>
+            <span className="nav-count">{pagination.total}</span>
           </button>
           <button
             className={`nav-item ${activePage === 'dashboard' ? 'active' : ''}`}
@@ -1177,27 +1509,42 @@ function App() {
               <div className="submit-area">
                 <div className="submit-area-top">
                   <div>
-                    <strong>Have a new customer complaint?</strong>
+                    <strong>Have customer complaints to triage?</strong>
                     <span>
                       {businesses.length > 0
-                        ? 'Submit it for AI analysis and a reply draft.'
+                        ? 'Submit a single complaint or upload a CSV batch for AI analysis.'
                         : 'Create a business profile in Settings before submitting complaints.'}
                     </span>
                   </div>
                   {businesses.length > 0 ? (
-                    <button
-                      type="button"
-                      className="submit-button"
-                      onClick={() => {
-                        setShowSubmitForm((shown) => !shown)
-                        setSubmitError('')
-                        setSubmitSuccess('')
-                      }}
-                      aria-expanded={showSubmitForm}
-                      aria-controls="complaint-submit-form"
-                    >
-                      {showSubmitForm ? 'Close form' : 'New complaint'}
-                    </button>
+                    <div className="submit-area-buttons">
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => {
+                          setSubmitMode((mode) => (mode === 'bulk' ? null : 'bulk'))
+                          setSubmitError('')
+                          setSubmitSuccess('')
+                        }}
+                        aria-expanded={submitMode === 'bulk'}
+                        aria-controls="complaint-bulk-form"
+                      >
+                        {submitMode === 'bulk' ? 'Close CSV upload' : 'Bulk CSV'}
+                      </button>
+                      <button
+                        type="button"
+                        className="submit-button"
+                        onClick={() => {
+                          setSubmitMode((mode) => (mode === 'single' ? null : 'single'))
+                          setSubmitError('')
+                          setSubmitSuccess('')
+                        }}
+                        aria-expanded={submitMode === 'single'}
+                        aria-controls="complaint-submit-form"
+                      >
+                        {submitMode === 'single' ? 'Close form' : 'New complaint'}
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -1209,7 +1556,17 @@ function App() {
                   )}
                 </div>
                 {submitSuccess && <p className="success-message submit-feedback" role="status">{submitSuccess}</p>}
-                {showSubmitForm && businesses.length > 0 && (
+                {submitMode === 'bulk' && businesses.length > 0 && activeBusinessId && (
+                  <BulkCsvForm
+                    activeBusinessId={activeBusinessId}
+                    activeBusinessName={activeBusiness?.name || ''}
+                    onUploadComplete={() => {
+                      setPage(1)
+                      setRefreshKey((key) => key + 1)
+                    }}
+                  />
+                )}
+                {submitMode === 'single' && businesses.length > 0 && (
                   <form id="complaint-submit-form" className="submit-form" onSubmit={submitComplaint}>
                     <div className="form-field">
                       <label htmlFor="business-id">Business</label>
@@ -1267,17 +1624,19 @@ function App() {
                 <div className="panel-heading">
                   <div className="panel-title-group">
                     <h2>All complaints</h2>
-                    <span className="total-pill">{loading || businessesLoading ? '…' : visibleComplaints.length}</span>
+                    <span className="total-pill">{loading || businessesLoading ? '…' : pagination.total}</span>
                   </div>
                   <label className="search-box">
                     <Icon name="search" size={17} />
                     <input
+                      ref={searchInputRef}
                       type="search"
                       placeholder="Search complaints..."
                       value={search}
                       onChange={(event) => setSearch(event.target.value)}
                       aria-label="Search complaints"
                     />
+                    <kbd>/</kbd>
                   </label>
                 </div>
 
@@ -1289,19 +1648,37 @@ function App() {
                   <div className="filter-controls">
                     <label className="select-wrap">
                       <span className="sr-only">Filter by category</span>
-                      <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                      <select
+                        value={category}
+                        onChange={(event) => {
+                          setCategory(event.target.value)
+                          setPage(1)
+                        }}
+                      >
                         {categories.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </select>
                     </label>
                     <label className="select-wrap">
                       <span className="sr-only">Filter by urgency</span>
-                      <select value={urgency} onChange={(event) => setUrgency(event.target.value)}>
+                      <select
+                        value={urgency}
+                        onChange={(event) => {
+                          setUrgency(event.target.value)
+                          setPage(1)
+                        }}
+                      >
                         {urgencies.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </select>
                     </label>
                     <label className="select-wrap">
                       <span className="sr-only">Filter by status</span>
-                      <select value={status} onChange={(event) => setStatus(event.target.value)}>
+                      <select
+                        value={status}
+                        onChange={(event) => {
+                          setStatus(event.target.value)
+                          setPage(1)
+                        }}
+                      >
                         {statuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </select>
                     </label>
@@ -1309,7 +1686,12 @@ function App() {
                       <button
                         className="clear-filters"
                         type="button"
-                        onClick={() => { setCategory(''); setUrgency(''); setStatus('') }}
+                        onClick={() => {
+                          setCategory('')
+                          setUrgency('')
+                          setStatus('')
+                          setPage(1)
+                        }}
                       >
                         Clear
                       </button>
@@ -1346,16 +1728,23 @@ function App() {
                     <p>{error}</p>
                     <button type="button" className="text-button" onClick={() => setRefreshKey((key) => key + 1)}>Try again</button>
                   </div>
-                ) : visibleComplaints.length === 0 ? (
+                ) : complaints.length === 0 ? (
                   <div className="feedback-state">
                     <div className="empty-icon"><Icon name="inbox" size={23} /></div>
-                    <h3>{search || activeFilterCount ? 'No matching complaints' : 'Your inbox is clear'}</h3>
-                    <p>{search || activeFilterCount ? 'Try adjusting your search or filters.' : 'New customer complaints for this business will show up here.'}</p>
-                    {(search || activeFilterCount > 0) && (
+                    <h3>{debouncedSearch || activeFilterCount ? 'No matching complaints' : 'Your inbox is clear'}</h3>
+                    <p>{debouncedSearch || activeFilterCount ? 'Try adjusting your search or filters.' : 'New customer complaints for this business will show up here.'}</p>
+                    {(search || debouncedSearch || activeFilterCount > 0) && (
                       <button
                         type="button"
                         className="text-button"
-                        onClick={() => { setSearch(''); setCategory(''); setUrgency(''); setStatus('') }}
+                        onClick={() => {
+                          setSearch('')
+                          setDebouncedSearch('')
+                          setCategory('')
+                          setUrgency('')
+                          setStatus('')
+                          setPage(1)
+                        }}
                       >
                         Clear search and filters
                       </button>
@@ -1363,20 +1752,51 @@ function App() {
                   </div>
                 ) : (
                   <div className="complaint-list">
-                    {visibleComplaints.map((complaint) => (
+                    {complaints.map((complaint) => (
                       <ComplaintCard
                         key={complaint._id || complaint.id}
                         complaint={complaint}
-                        onReplyUpdated={updateComplaintReply}
+                        onComplaintUpdated={updateComplaintInList}
+                        onComplaintDeleted={deleteComplaintFromList}
                       />
                     ))}
                   </div>
                 )}
 
-                {!businessesLoading && !loading && !error && visibleComplaints.length > 0 && (
+                {!businessesLoading && !loading && !error && complaints.length > 0 && (
                   <div className="list-footer">
-                    Showing <strong>{visibleComplaints.length}</strong> complaint{visibleComplaints.length === 1 ? '' : 's'}
-                    {search && complaints.length !== visibleComplaints.length && <> matching <strong>“{search}”</strong></>}
+                    <span>
+                      Showing{' '}
+                      <strong>
+                        {(pagination.page - 1) * pagination.limit + 1}–
+                        {(pagination.page - 1) * pagination.limit + complaints.length}
+                      </strong>{' '}
+                      of <strong>{pagination.total}</strong> complaint{pagination.total === 1 ? '' : 's'}
+                      {debouncedSearch && <> matching <strong>“{debouncedSearch}”</strong></>}
+                    </span>
+                    {pagination.totalPages > 1 && (
+                      <div className="pagination-controls">
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => setPage((current) => Math.max(1, current - 1))}
+                          disabled={!pagination.hasPrevPage}
+                        >
+                          Previous
+                        </button>
+                        <span className="pagination-page">
+                          Page {pagination.page} of {pagination.totalPages}
+                        </span>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => setPage((current) => current + 1)}
+                          disabled={!pagination.hasNextPage}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>

@@ -36,6 +36,24 @@ const complaintSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    replyStatus: {
+      type: String,
+      enum: ["draft", "approved", "sent"],
+      default: "draft",
+    },
+    replyApprovedAt: {
+      type: Date,
+      default: null,
+    },
+    replySentAt: {
+      type: Date,
+      default: null,
+    },
+    replySentChannel: {
+      type: String,
+      enum: ["email", "whatsapp", "other"],
+      default: null,
+    },
     status: {
       type: String,
       enum: ["new", "in_review", "resolved"],

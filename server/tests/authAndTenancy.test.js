@@ -26,6 +26,12 @@ function queryChain(value) {
     sort() {
       return this;
     },
+    skip() {
+      return this;
+    },
+    limit() {
+      return this;
+    },
     lean: async () => value,
   };
 }
@@ -322,6 +328,7 @@ test("enforces tenant ownership on businesses, complaints, replies, and stats", 
     capturedComplaintFilter = filter;
     return queryChain([]);
   });
+  t.mock.method(Complaint, "countDocuments", async () => 0);
 
   let aggregateCalled = false;
   let capturedAggregateMatch = null;
