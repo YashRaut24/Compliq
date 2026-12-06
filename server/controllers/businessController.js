@@ -5,12 +5,14 @@ const Business = require("../models/Business");
 const BusinessInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   industry: z.string().trim().max(120).default(""),
+  refundPolicy: z.string().trim().max(2000).default(""),
 });
 
 const BusinessUpdateSchema = z
   .strictObject({
     name: z.string().trim().min(1).max(120).optional(),
     industry: z.string().trim().max(120).optional(),
+    refundPolicy: z.string().trim().max(2000).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one business field is required",

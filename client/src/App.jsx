@@ -368,6 +368,7 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
   const [creatingNew, setCreatingNew] = useState(false)
   const [name, setName] = useState(initialBusiness?.name || '')
   const [industry, setIndustry] = useState(initialBusiness?.industry || '')
+  const [refundPolicy, setRefundPolicy] = useState(initialBusiness?.refundPolicy || '')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -391,6 +392,7 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
         }
         setName(response.data.business.name)
         setIndustry(response.data.business.industry || '')
+        setRefundPolicy(response.data.business.refundPolicy || '')
         setBusinessId(activeBusinessId)
         setLoadedBusinessId(activeBusinessId)
       } catch (requestError) {
@@ -423,6 +425,7 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
       setCreatingNew(false)
       setName(response.data.business.name)
       setIndustry(response.data.business.industry || '')
+      setRefundPolicy(response.data.business.refundPolicy || '')
       setBusinessId(requestedId)
       setLoadedBusinessId(requestedId)
       onBusinessSaved(response.data.business)
@@ -441,7 +444,11 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
     setSuccess('')
 
     try {
-      const payload = { name: name.trim(), industry: industry.trim() }
+      const payload = {
+        name: name.trim(),
+        industry: industry.trim(),
+        refundPolicy: refundPolicy.trim(),
+      }
       const response = loadedBusinessId && loadedBusinessId === businessId.trim()
         ? await api.patch(`/businesses/${encodeURIComponent(loadedBusinessId)}`, payload)
         : await api.post('/businesses', payload)
@@ -461,6 +468,7 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
       setLoadedBusinessId(savedId)
       setName(business.name)
       setIndustry(business.industry || '')
+      setRefundPolicy(business.refundPolicy || '')
       onBusinessSaved(business)
       setError('')
       setSuccess(successMessage)
@@ -477,6 +485,7 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
     setLoadedBusinessId('')
     setName('')
     setIndustry('')
+    setRefundPolicy('')
     setError('')
     setSuccess('')
   }
@@ -565,6 +574,22 @@ function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
               placeholder="e.g. Healthcare, retail, hospitality"
               maxLength={120}
             />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="settings-business-refund-policy">Refund policy <span className="optional-label">OPTIONAL</span></label>
+            <textarea
+              id="settings-business-refund-policy"
+              value={refundPolicy}
+              disabled={loading || saving}
+              onChange={(event) => setRefundPolicy(event.target.value)}
+              placeholder="e.g. Full refunds are available within 14 days for unused items with a receipt. Leave blank to require manual team review."
+              maxLength={2000}
+              rows={3}
+            />
+            <span className="field-hint">
+              {refundPolicy.length}/2000 characters · Guides AI reply drafts and reply safety checks for this business.
+            </span>
           </div>
 
           {error && <p className="form-error" role="alert">{error}</p>}

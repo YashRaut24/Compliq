@@ -1,5 +1,6 @@
 const { z, ZodError } = require("zod");
 const mongoose = require("mongoose");
+const Business = require("../models/Business");
 const Complaint = require("../models/Complaint");
 const { processComplaint } = require("../services/complaintPipeline");
 const { parseComplaintCsv } = require("../services/complaintCsv");
@@ -222,6 +223,14 @@ exports.deleteComplaint = async (req, res) => {
   }
 };
 
+async function getBusinessRefundPolicy(businessId) {
+  if (!businessId) return undefined;
+  const business = await Business.findById(businessId)
+    .select("refundPolicy")
+    .lean();
+  return business?.refundPolicy;
+}
+
 exports.updateComplaintReply = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ message: "Invalid complaint ID" });
@@ -243,21 +252,26 @@ exports.updateComplaintReply = async (req, res) => {
   }
 
   try {
-    checkReplySafety(replyDraft);
-  } catch {
-    return res.status(400).json({
-      message: "Reply draft violates the refund policy and cannot be saved",
-    });
-  }
-
-  try {
-    const ownedBusinessIds = await getOwnedBusinessIds(req.user.id);
-    if (ownedBusinessIds.length === 0) {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
       return res.status(404).json({ message: "Complaint not found" });
     }
 
+    const refundPolicy = await getBusinessRefundPolicy(existing.business);
+    try {
+      checkReplySafety(replyDraft, {
+        refundPolicy,
+        issueType: existing.issueType,
+        source: "human",
+      });
+    } catch {
+      return res.status(400).json({
+        message: "Reply draft violates the refund policy and cannot be saved",
+      });
+    }
+
     const complaint = await Complaint.findOneAndUpdate(
-      { _id: req.params.id, business: { $in: ownedBusinessIds } },
+      { _id: req.params.id, business: existing.business },
       {
         $set: {
           replyDraft,
@@ -299,8 +313,13 @@ exports.approveComplaintReply = async (req, res) => {
         .json({ message: "Add a reply draft before approving" });
     }
 
+    const refundPolicy = await getBusinessRefundPolicy(existing.business);
     try {
-      checkReplySafety(draft);
+      checkReplySafety(draft, {
+        refundPolicy,
+        issueType: existing.issueType,
+        source: "human",
+      });
     } catch {
       return res.status(400).json({
         message: "Reply draft violates the refund policy and cannot be approved",
@@ -357,8 +376,13 @@ exports.sendComplaintReply = async (req, res) => {
         .json({ message: "Add a reply draft before sending" });
     }
 
+    const refundPolicy = await getBusinessRefundPolicy(existing.business);
     try {
-      checkReplySafety(draft);
+      checkReplySafety(draft, {
+        refundPolicy,
+        issueType: existing.issueType,
+        source: "human",
+      });
     } catch {
       return res.status(400).json({
         message: "Reply draft violates the refund policy and cannot be sent",

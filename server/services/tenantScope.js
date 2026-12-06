@@ -17,7 +17,7 @@ async function findOwnedBusiness(userId, businessId) {
   }
 
   return Business.findOne({ _id: businessId, owner: userId })
-    .select("_id")
+    .select("_id refundPolicy")
     .lean();
 }
 

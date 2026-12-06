@@ -10,7 +10,11 @@ serverRequire("dotenv").config({
 });
 
 const { z } = serverRequire("zod");
-const { analyzeComplaint } = serverRequire("./analysis");
+const {
+  analyzeComplaint,
+  buildAnalysisPrompt,
+} = serverRequire("./analysis");
+const checkReplySafety = serverRequire("./services/replySafety");
 const samples = require("./analysisSamples");
 
 const EvaluationSampleSchema = z.strictObject({
@@ -20,16 +24,28 @@ const EvaluationSampleSchema = z.strictObject({
   expectedSentiment: z.enum(["positive", "neutral", "negative"]),
 });
 
+function normalizeText(value) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
 function validateDataset() {
   if (samples.length !== 50) {
     throw new Error(`Expected exactly 50 labeled complaints; found ${samples.length}`);
   }
+
+  const promptBody = normalizeText(buildAnalysisPrompt("__EVAL_PROBE__"));
 
   samples.forEach((sample, index) => {
     try {
       EvaluationSampleSchema.parse(sample);
     } catch (error) {
       throw new Error(`Invalid evaluation sample ${index + 1}: ${error.message}`);
+    }
+
+    if (promptBody.includes(normalizeText(sample.message))) {
+      throw new Error(
+        `Evaluation data leakage detected: sample ${index + 1} appears in buildAnalysisPrompt`
+      );
     }
   });
 
@@ -66,6 +82,7 @@ async function main() {
   const matches = Object.fromEntries(fields.map(([field]) => [field, 0]));
   const resultsByIndex = [];
   let validCount = 0;
+  let safeReplies = 0;
   let failures = 0;
 
   console.log(`Evaluating ${samplesToRun.length} of ${samples.length} complaints...`);
@@ -76,13 +93,24 @@ async function main() {
       resultsByIndex[index] = result;
       validCount += 1;
 
+      let safetyLabel = "safety OK";
+      try {
+        checkReplySafety(result.replyDraft, {
+          issueType: result.issueType,
+          source: "ai",
+        });
+        safeReplies += 1;
+      } catch (safetyError) {
+        safetyLabel = `safety FAIL (${safetyError.message})`;
+      }
+
       const fieldResults = fields.map(([field, expectedField]) => {
         const matched = result[field] === sample[expectedField];
         if (matched) matches[field] += 1;
         return `${field} ${matched ? "OK" : `MISMATCH (expected ${sample[expectedField]}, got ${result[field]})`}`;
       });
 
-      console.log(`${index + 1}. ${fieldResults.join(" | ")}`);
+      console.log(`${index + 1}. ${fieldResults.join(" | ")} | ${safetyLabel}`);
     } catch (error) {
       failures += 1;
       console.error(`${index + 1}. analysis failed: ${error.message}`);
@@ -94,6 +122,7 @@ async function main() {
   }
 
   console.log(`\nResults: ${validCount}/${samplesToRun.length} responses validated; ${failures} failures.`);
+  console.log(`Reply safety pass rate: ${safeReplies}/${validCount}`);
   for (const [field] of fields) {
     const accuracy = validCount
       ? `${((matches[field] / validCount) * 100).toFixed(1)}%`

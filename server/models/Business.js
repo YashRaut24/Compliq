@@ -17,6 +17,12 @@ const businessSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    refundPolicy: {
+      type: String,
+      trim: true,
+      default: "",
+      maxlength: 2000,
+    },
   },
   { timestamps: true }
 );

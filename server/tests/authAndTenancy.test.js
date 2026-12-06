@@ -346,6 +346,12 @@ test("enforces tenant ownership on businesses, complaints, replies, and stats", 
     ];
   });
 
+  t.mock.method(Complaint, "findOne", (filter) => {
+    assert.ok(Array.isArray(filter.business?.$in));
+    assert.deepEqual(filter.business.$in.map(String), [String(bizAId)]);
+    return queryChain(null);
+  });
+
   t.mock.method(Complaint, "findOneAndUpdate", (filter) => {
     assert.ok(Array.isArray(filter.business?.$in));
     assert.deepEqual(filter.business.$in.map(String), [String(bizAId)]);

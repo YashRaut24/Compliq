@@ -117,7 +117,8 @@ export function isBusiness(value) {
     typeof value === 'object' &&
     typeof value._id === 'string' &&
     typeof value.name === 'string' &&
-    (value.industry === undefined || typeof value.industry === 'string')
+    (value.industry === undefined || typeof value.industry === 'string') &&
+    (value.refundPolicy === undefined || typeof value.refundPolicy === 'string')
   )
 }
 

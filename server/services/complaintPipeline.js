@@ -1,7 +1,11 @@
 const { z } = require("zod");
 const mongoose = require("mongoose");
 const Complaint = require("../models/Complaint");
-const { analyzeComplaint } = require("../analysis");
+const {
+  DEFAULT_REFUND_POLICY,
+  analyzeComplaint,
+  regenerateSafeReply,
+} = require("../analysis");
 const checkReplySafety = require("./replySafety");
 const { findOwnedBusiness } = require("./tenantScope");
 
@@ -20,6 +24,50 @@ function pipelineError(message, statusCode) {
   return error;
 }
 
+function safeFallbackReply(analysis) {
+  if (analysis.issueType === "abuse" && analysis.priority === "urgent") {
+    return "Thank you for alerting us. We take immediate safety concerns seriously and have flagged your report for urgent review. If anyone is in immediate danger, please contact local emergency services right away.";
+  }
+
+  if (analysis.issueType === "refund") {
+    return "Thank you for reaching out. We have received your billing or refund request, and our team will review it and follow up with you shortly.";
+  }
+
+  if (analysis.issueType === "delay") {
+    return "Thank you for contacting us. We apologize for the delay and have flagged your message for our team to check the status and follow up with you.";
+  }
+
+  return "Thank you for reaching out. We have received your message and our team will review it and follow up with you shortly.";
+}
+
+async function resolveSafeReplyDraft({ message, refundPolicy, analysis }) {
+  const safetyOptions = {
+    refundPolicy,
+    issueType: analysis.issueType,
+    source: "ai",
+  };
+
+  try {
+    checkReplySafety(analysis.replyDraft, safetyOptions);
+    return analysis.replyDraft;
+  } catch (safetyError) {
+    try {
+      const regenerated = await regenerateSafeReply({
+        message,
+        refundPolicy,
+        analysis,
+        violationReason: safetyError.message,
+      });
+      checkReplySafety(regenerated, safetyOptions);
+      return regenerated;
+    } catch {
+      const fallback = safeFallbackReply(analysis);
+      checkReplySafety(fallback, safetyOptions);
+      return fallback;
+    }
+  }
+}
+
 async function processComplaint(input, ownerId) {
   if (!ownerId) {
     throw pipelineError("Authentication required", 401);
@@ -34,17 +82,27 @@ async function processComplaint(input, ownerId) {
     throw pipelineError("Business not found", 404);
   }
 
+  const refundPolicy =
+    typeof business.refundPolicy === "string" && business.refundPolicy.trim()
+      ? business.refundPolicy.trim()
+      : DEFAULT_REFUND_POLICY;
+
   // analyzeComplaint drafts the reply and validates the model output with Zod.
-  const analysis = await analyzeComplaint(normalizedMessage);
-  checkReplySafety(analysis.replyDraft);
+  const analysis = await analyzeComplaint(normalizedMessage, refundPolicy);
+  const safeReplyDraft = await resolveSafeReplyDraft({
+    message: normalizedMessage,
+    refundPolicy,
+    analysis,
+  });
 
   return Complaint.create({
     business: business._id,
     message: normalizedMessage,
     source: parsed.source,
     ...analysis,
+    replyDraft: safeReplyDraft,
     status: "new",
   });
 }
 
-module.exports = { processComplaint };
+module.exports = { processComplaint, safeFallbackReply, resolveSafeReplyDraft };

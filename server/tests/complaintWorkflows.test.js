@@ -140,7 +140,13 @@ function setupOwnedTenantMocks(t) {
   }));
   t.mock.method(Business, "findOne", (filter) => {
     if (String(filter._id) === String(bizId)) {
-      return queryChain({ _id: bizId, owner: userId, name: "Workspace" });
+      return queryChain({ _id: bizId, owner: userId, name: "Workspace", refundPolicy: "" });
+    }
+    return queryChain(null);
+  });
+  t.mock.method(Business, "findById", (id) => {
+    if (String(id) === String(bizId)) {
+      return queryChain({ _id: bizId, refundPolicy: "" });
     }
     return queryChain(null);
   });
