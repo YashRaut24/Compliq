@@ -241,7 +241,7 @@ export function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) 
               {hasLoadedProfile ? 'Editing the loaded business profile.' : 'Saving without an ID creates a new business.'}
             </span>
             <div>
-              {hasLoadedProfile && (
+              {(hasLoadedProfile || Boolean(businessId.trim())) && (
                 <button type="button" className="text-button" onClick={startNewProfile}>
                   Create new profile
                 </button>

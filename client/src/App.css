@@ -262,6 +262,26 @@
   padding: 17px 4px 0;
 }
 
+.profile-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  margin: -4px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.profile-trigger:hover {
+  background: #22332d;
+}
+
 .profile-avatar,
 .user-avatar {
   width: 31px;

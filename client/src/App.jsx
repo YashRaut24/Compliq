@@ -522,11 +522,18 @@ function App() {
             {health.label}
           </div>
           <div className="profile">
-            <div className="profile-avatar">{userInitial}</div>
-            <div className="profile-copy" title={user.email}>
-              <strong>{user.name}</strong>
-              <span>{titleCase(user.role)}</span>
-            </div>
+            <button
+              type="button"
+              className="profile-trigger"
+              onClick={() => setActivePage('settings')}
+              title={`${user.email} — Open Settings`}
+            >
+              <div className="profile-avatar">{userInitial}</div>
+              <div className="profile-copy">
+                <strong>{user.name}</strong>
+                <span>{titleCase(user.role)}</span>
+              </div>
+            </button>
             <button
               type="button"
               className="signout-button"

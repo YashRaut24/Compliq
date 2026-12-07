@@ -19,7 +19,7 @@ const { getJwtSecret } = require("./services/auth");
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
   .split(",")
-  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .map((origin) => origin.trim().replace(/^['"]|['"]$/g, "").replace(/\/+$/, ""))
   .filter(Boolean);
 
 function compileOriginMatcher(pattern) {
@@ -39,7 +39,13 @@ const originMatchers = allowedOrigins.map(compileOriginMatcher);
 function isAllowedOrigin(origin) {
   if (!origin) return true;
   const normalizedOrigin = origin.trim().replace(/\/+$/, "");
-  return originMatchers.some((matches) => matches(normalizedOrigin));
+  const allowed = originMatchers.some((matches) => matches(normalizedOrigin));
+  if (!allowed) {
+    console.warn(
+      `CORS blocked origin "${normalizedOrigin}". Allowed CLIENT_ORIGIN: ${allowedOrigins.join(", ")}`
+    );
+  }
+  return allowed;
 }
 
 const apiLimiter = rateLimit({
