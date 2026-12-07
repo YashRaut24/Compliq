@@ -372,3 +372,30 @@ test("POST /api/complaints and /api/complaints/bulk surface upstream 429/502 and
   assert.equal(bulkRes.body.results[2].success, false);
   assert.equal(bulkRes.body.results[2].error, "AI service timed out.");
 });
+
+test("CORS origin matcher supports exact and single-label wildcard origins without matching foreign hosts", async () => {
+  const { compileOriginMatcher } = require("../app");
+
+  const vercelPreview = compileOriginMatcher("https://compliq-*.vercel.app");
+  assert.equal(
+    vercelPreview("https://compliq-904359e0h-yash-rauts-projects-ec01c5bc.vercel.app"),
+    true
+  );
+  assert.equal(vercelPreview("https://compliq.evil.vercel.app"), false);
+  assert.equal(vercelPreview("https://evil.com"), false);
+
+  const preflight = await invokeApp(app, {
+    method: "OPTIONS",
+    url: "/api/complaints",
+    headers: {
+      Origin: "http://localhost:5173",
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "Authorization",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(
+    preflight.headers.get("access-control-allow-origin"),
+    "http://localhost:5173"
+  );
+});

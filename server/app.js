@@ -22,6 +22,26 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
   .map((origin) => origin.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
+function compileOriginMatcher(pattern) {
+  if (!pattern.includes("*")) {
+    return (origin) => origin === pattern;
+  }
+
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, "[a-zA-Z0-9-]+");
+  const regex = new RegExp(`^${escaped}$`);
+  return (origin) => regex.test(origin);
+}
+
+const originMatchers = allowedOrigins.map(compileOriginMatcher);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  const normalizedOrigin = origin.trim().replace(/\/+$/, "");
+  return originMatchers.some((matches) => matches(normalizedOrigin));
+}
+
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
@@ -53,12 +73,7 @@ app.use(express.json({ limit: "100kb" }));
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin) {
-        return callback(null, true);
-      }
-
-      const normalizedOrigin = origin.replace(/\/+$/, "");
-      return callback(null, allowedOrigins.includes(normalizedOrigin));
+      return callback(null, isAllowedOrigin(origin));
     },
   })
 );
@@ -124,4 +139,4 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer };
+module.exports = { app, startServer, compileOriginMatcher };
