@@ -11,7 +11,7 @@
   },
   "scripts": {
     "start": "node app.js",
-    "test": "node --test services/replySafety.test.js tests/authAndTenancy.test.js tests/complaintWorkflows.test.js tests/aiAndPipeline.test.js"
+    "test": "node --test services/replySafety.test.js tests/authAndTenancy.test.js tests/complaintWorkflows.test.js tests/aiAndPipeline.test.js tests/statsAndCsv.test.js"
   },
   "keywords": [],
   "dependencies": {

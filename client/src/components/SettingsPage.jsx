@@ -1,0 +1,267 @@
+import { useEffect, useState } from 'react'
+import { api, getRequestErrorMessage, isBusiness, setStoredBusinessId } from '../api'
+import { Icon } from './Icon'
+
+export function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
+  const initialBusiness = businesses.find((item) => item._id === activeBusinessId) || null
+  const [businessId, setBusinessId] = useState(activeBusinessId)
+  const [loadedBusinessId, setLoadedBusinessId] = useState(initialBusiness ? activeBusinessId : '')
+  const [creatingNew, setCreatingNew] = useState(false)
+  const [name, setName] = useState(initialBusiness?.name || '')
+  const [industry, setIndustry] = useState(initialBusiness?.industry || '')
+  const [refundPolicy, setRefundPolicy] = useState(initialBusiness?.refundPolicy || '')
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  useEffect(() => {
+    if (creatingNew || !activeBusinessId || activeBusinessId === loadedBusinessId) return undefined
+    if (businesses.some((item) => item._id === activeBusinessId)) return undefined
+
+    const controller = new AbortController()
+    async function loadActiveBusiness() {
+      setLoading(true)
+      setError('')
+      try {
+        const response = await api.get(
+          `/businesses/${encodeURIComponent(activeBusinessId)}`,
+          { signal: controller.signal },
+        )
+        if (!isBusiness(response.data?.business)) {
+          throw new Error('The server returned an invalid business profile.')
+        }
+        setName(response.data.business.name)
+        setIndustry(response.data.business.industry || '')
+        setRefundPolicy(response.data.business.refundPolicy || '')
+        setBusinessId(activeBusinessId)
+        setLoadedBusinessId(activeBusinessId)
+      } catch (requestError) {
+        if (controller.signal.aborted) return
+        setError(getRequestErrorMessage(requestError, 'Could not load this business profile.'))
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    loadActiveBusiness()
+    return () => controller.abort()
+  }, [activeBusinessId, businesses, creatingNew, loadedBusinessId])
+
+  async function loadBusiness(id = businessId) {
+    const requestedId = id.trim()
+    if (!requestedId) {
+      setError('Enter a business ID to load its profile.')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+    setSuccess('')
+    try {
+      const response = await api.get(`/businesses/${encodeURIComponent(requestedId)}`)
+      if (!isBusiness(response.data?.business)) {
+        throw new Error('The server returned an invalid business profile.')
+      }
+      setCreatingNew(false)
+      setName(response.data.business.name)
+      setIndustry(response.data.business.industry || '')
+      setRefundPolicy(response.data.business.refundPolicy || '')
+      setBusinessId(requestedId)
+      setLoadedBusinessId(requestedId)
+      onBusinessSaved(response.data.business)
+      setSuccess('Business profile loaded.')
+    } catch (requestError) {
+      setError(getRequestErrorMessage(requestError, 'Could not load this business profile.'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function saveBusiness(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setSuccess('')
+
+    try {
+      const payload = {
+        name: name.trim(),
+        industry: industry.trim(),
+        refundPolicy: refundPolicy.trim(),
+      }
+      const response = loadedBusinessId && loadedBusinessId === businessId.trim()
+        ? await api.patch(`/businesses/${encodeURIComponent(loadedBusinessId)}`, payload)
+        : await api.post('/businesses', payload)
+      const business = response.data?.business
+      if (!isBusiness(business)) {
+        throw new Error('The server returned an invalid business profile.')
+      }
+      const savedId = business._id
+      let successMessage = 'Business profile saved.'
+
+      if (!setStoredBusinessId(savedId)) {
+        successMessage = 'Profile saved, but this browser could not remember the selected business.'
+      }
+
+      setCreatingNew(false)
+      setBusinessId(savedId)
+      setLoadedBusinessId(savedId)
+      setName(business.name)
+      setIndustry(business.industry || '')
+      setRefundPolicy(business.refundPolicy || '')
+      onBusinessSaved(business)
+      setError('')
+      setSuccess(successMessage)
+    } catch (requestError) {
+      setError(getRequestErrorMessage(requestError, 'Could not save this business profile.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function startNewProfile() {
+    setCreatingNew(true)
+    setBusinessId('')
+    setLoadedBusinessId('')
+    setName('')
+    setIndustry('')
+    setRefundPolicy('')
+    setError('')
+    setSuccess('')
+  }
+
+  const hasLoadedProfile = Boolean(loadedBusinessId && loadedBusinessId === businessId.trim())
+
+  return (
+    <div className="settings-content">
+      <section className="settings-card">
+        <div className="settings-card-heading">
+          <div className="settings-icon"><Icon name="building" size={19} /></div>
+          <div>
+            <h2>Business profile</h2>
+            <p>Manage the business profiles owned by your account.</p>
+          </div>
+        </div>
+
+        {loading && (
+          <div className="settings-loading" role="status">
+            <span className="loading-spinner" />
+            <span>Loading business profile…</span>
+          </div>
+        )}
+        {!loading && !activeBusinessId && !hasLoadedProfile && (
+          <div className="settings-empty-state">
+            <div className="empty-icon"><Icon name="building" size={20} /></div>
+            <div>
+              <strong>No business profile selected</strong>
+              <p>Create your first business profile below to start receiving and triaging complaints.</p>
+            </div>
+          </div>
+        )}
+
+        <form className="settings-form" onSubmit={saveBusiness}>
+          <div className="settings-id-row">
+            <div className="form-field">
+              <label htmlFor="settings-business-id">Business ID</label>
+              <input
+                id="settings-business-id"
+                value={businessId}
+                disabled={loading || saving}
+                onChange={(event) => {
+                  setBusinessId(event.target.value)
+                  setError('')
+                  setSuccess('')
+                }}
+                placeholder="Leave blank to create a business profile"
+                aria-describedby="settings-id-help"
+              />
+              <span className="field-hint" id="settings-id-help">
+                {activeBusinessId
+                  ? 'You can also switch between your businesses from the sidebar workspace menu.'
+                  : 'Leave blank to create a new business owned by your account.'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="secondary-button load-business-button"
+              onClick={() => loadBusiness()}
+              disabled={loading || !businessId.trim()}
+            >
+              {loading ? 'Loading…' : 'Load profile'}
+            </button>
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="settings-business-name">Business name</label>
+            <input
+              id="settings-business-name"
+              value={name}
+              disabled={loading || saving}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="e.g. Northside Family Clinic"
+              maxLength={120}
+              required
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="settings-business-industry">Industry <span className="optional-label">OPTIONAL</span></label>
+            <input
+              id="settings-business-industry"
+              value={industry}
+              disabled={loading || saving}
+              onChange={(event) => setIndustry(event.target.value)}
+              placeholder="e.g. Healthcare, retail, hospitality"
+              maxLength={120}
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="settings-business-refund-policy">Refund policy <span className="optional-label">OPTIONAL</span></label>
+            <textarea
+              id="settings-business-refund-policy"
+              value={refundPolicy}
+              disabled={loading || saving}
+              onChange={(event) => setRefundPolicy(event.target.value)}
+              placeholder="e.g. Full refunds are available within 14 days for unused items with a receipt. Leave blank to require manual team review."
+              maxLength={2000}
+              rows={3}
+            />
+            <span className="field-hint">
+              {refundPolicy.length}/2000 characters · Guides AI reply drafts and reply safety checks for this business.
+            </span>
+          </div>
+
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {success && <p className="success-message" role="status">{success}</p>}
+
+          <div className="settings-form-actions">
+            <span className="field-hint">
+              {hasLoadedProfile ? 'Editing the loaded business profile.' : 'Saving without an ID creates a new business.'}
+            </span>
+            <div>
+              {hasLoadedProfile && (
+                <button type="button" className="text-button" onClick={startNewProfile}>
+                  Create new profile
+                </button>
+              )}
+              <button
+                type="submit"
+                className="submit-button"
+                disabled={saving || loading || (Boolean(businessId.trim()) && !hasLoadedProfile)}
+              >
+                {saving ? 'Saving…' : hasLoadedProfile ? 'Save changes' : 'Create profile'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <aside className="settings-note">
+        <strong>Tenant isolation</strong>
+        <p>Only businesses owned by your signed-in account appear in your workspace switcher, inbox, and dashboard.</p>
+      </aside>
+    </div>
+  )
+}

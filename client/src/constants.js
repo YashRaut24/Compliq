@@ -1,0 +1,65 @@
+export const categories = [
+  { value: '', label: 'All categories' },
+  { value: 'refund', label: 'Refund' },
+  { value: 'delay', label: 'Delay' },
+  { value: 'abuse', label: 'Abuse' },
+  { value: 'other', label: 'Other' },
+]
+
+export const urgencies = [
+  { value: '', label: 'All priorities' },
+  { value: 'urgent', label: 'Urgent' },
+  { value: 'high', label: 'High' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'low', label: 'Low' },
+]
+
+export const statuses = [
+  { value: '', label: 'All statuses' },
+  { value: 'new', label: 'New' },
+  { value: 'in_review', label: 'In review' },
+  { value: 'resolved', label: 'Resolved' },
+]
+
+export const categoryColors = ['#d3a66d', '#88a7c7', '#cd827a', '#9ca89c']
+
+export const sentiments = [
+  { value: 'positive', label: 'Positive', color: '#6f9d73' },
+  { value: 'neutral', label: 'Neutral', color: '#9ca89c' },
+  { value: 'negative', label: 'Negative', color: '#cd827a' },
+]
+
+export const COMPLAINTS_PAGE_SIZE = 20
+
+export const emptyPagination = {
+  page: 1,
+  limit: COMPLAINTS_PAGE_SIZE,
+  total: 0,
+  totalPages: 0,
+  hasNextPage: false,
+  hasPrevPage: false,
+}
+
+export const chartTooltipStyle = {
+  border: '1px solid #e7eae5',
+  borderRadius: '8px',
+  boxShadow: '0 6px 20px #24372d12',
+  fontSize: '11px',
+}
+
+export function formatDate(value) {
+  if (!value) return 'Date unavailable'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Date unavailable'
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
+}
+
+export function titleCase(value = '') {
+  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
