@@ -100,11 +100,20 @@ app.use((err, _req, res, _next) => {
 async function startServer() {
   try {
     getJwtSecret();
-    await connectDB();
+    if (!process.env.MONGODB_URI) {
+      throw new Error("MONGODB_URI is not set");
+    }
 
-    return app.listen(port, () => {
-      console.log(`Server listening on port ${port}`);
+    const server = await new Promise((resolve, reject) => {
+      const instance = app.listen(port, "0.0.0.0", () => {
+        console.log(`Server listening on 0.0.0.0:${port}`);
+        resolve(instance);
+      });
+      instance.once("error", reject);
     });
+
+    await connectDB();
+    return server;
   } catch (error) {
     console.error("Failed to start server:", error.message);
     process.exit(1);
