@@ -104,7 +104,9 @@ async function analyzeComplaint(
         ? ""
         : "\n\nYour previous response was not valid JSON matching the required schema. Return only one valid JSON object with keys issueType, priority, sentiment, and replyDraft.";
 
-    const response = await generateText(prompt + retryInstruction);
+    const response = await generateText(prompt + retryInstruction, {
+      responseFormat: { type: "json_object" },
+    });
 
     try {
       const parsed = JSON.parse(stripJsonCodeFences(response));
@@ -150,7 +152,9 @@ async function regenerateSafeReply({
     `Customer message: ${JSON.stringify(message)}`,
   ].join("\n");
 
-  const response = await generateText(prompt);
+  const response = await generateText(prompt, {
+    responseFormat: { type: "json_object" },
+  });
   const parsed = JSON.parse(stripJsonCodeFences(response));
   return SafeReplySchema.parse(parsed).replyDraft;
 }

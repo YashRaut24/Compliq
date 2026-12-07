@@ -168,3 +168,68 @@ test("processComplaint uses business refundPolicy, regenerates unsafe drafts, an
     pipeline.safeFallbackReply({ issueType: "refund", priority: "normal" })
   );
 });
+
+test("analyzeComplaint passes json_object responseFormat and llm maps Groq errors to 429/502/503", async (t) => {
+  let capturedOptions = null;
+  const { analysis } = loadFreshAnalysisWithMockedLlm(async (_prompt, options) => {
+    capturedOptions = options;
+    return JSON.stringify({
+      issueType: "delay",
+      priority: "normal",
+      sentiment: "negative",
+      replyDraft: "Our team will review the delay.",
+    });
+  });
+
+  t.after(() => {
+    delete require.cache[llmPath];
+    delete require.cache[require.resolve("../analysis")];
+  });
+
+  await analysis.analyzeComplaint("Package is late.");
+  assert.deepEqual(capturedOptions, { responseFormat: { type: "json_object" } });
+
+  delete require.cache[llmPath];
+  const generateText = require("../llm");
+  const Groq = require("groq-sdk");
+
+  assert.equal(
+    generateText.mapGroqError(
+      new Groq.RateLimitError(429, undefined, "rate limited", new Headers())
+    ).statusCode,
+    429
+  );
+  assert.equal(
+    generateText.mapGroqError(
+      new Groq.APIConnectionTimeoutError({ message: "timed out" })
+    ).statusCode,
+    503
+  );
+  assert.equal(
+    generateText.mapGroqError(
+      new Groq.AuthenticationError(401, undefined, "bad key", new Headers())
+    ).statusCode,
+    502
+  );
+  assert.equal(
+    generateText.mapGroqError(
+      new Groq.APIConnectionError({ message: "network down" })
+    ).statusCode,
+    503
+  );
+
+  const prevKey = process.env.GROQ_API_KEY;
+  const prevTimeout = process.env.GROQ_TIMEOUT_MS;
+  try {
+    delete process.env.GROQ_API_KEY;
+    await assert.rejects(() => generateText("hello"), { statusCode: 503 });
+
+    process.env.GROQ_TIMEOUT_MS = "12000";
+    assert.equal(generateText.getTimeoutMs(), 12000);
+  } finally {
+    if (prevKey !== undefined) process.env.GROQ_API_KEY = prevKey;
+    else delete process.env.GROQ_API_KEY;
+    if (prevTimeout !== undefined) process.env.GROQ_TIMEOUT_MS = prevTimeout;
+    else delete process.env.GROQ_TIMEOUT_MS;
+  }
+});

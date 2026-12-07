@@ -460,7 +460,7 @@ exports.uploadComplaints = async (req, res) => {
 
       const expectedFailure =
         error instanceof ZodError ||
-        [404, 502].includes(error.statusCode);
+        [404, 429, 502, 503].includes(error.statusCode);
 
       if (!expectedFailure) {
         console.error(`Failed to process CSV row ${rowNumber}:`, error);
