@@ -19,6 +19,7 @@ import { BulkCsvForm } from './BulkCsvForm'
 import { ComplaintCard } from './components/ComplaintCard'
 import { Icon } from './components/Icon'
 import { SettingsPage } from './components/SettingsPage'
+import { PublicComplaintPage } from './PublicComplaintPage'
 import {
   categories,
   COMPLAINTS_PAGE_SIZE,
@@ -53,9 +54,21 @@ function pageFromPathname(pathname) {
   return 'inbox'
 }
 
+function extractPublicSlug(pathname) {
+  const match = String(pathname || '').match(/^\/submit\/([^/]+)\/?$/)
+  if (!match) return ''
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
+}
+
 function App() {
   const location = useLocation()
   const navigate = useNavigate()
+  const publicSlug = extractPublicSlug(location.pathname)
+  const isPublicRoute = Boolean(publicSlug)
   const activePage = pageFromPathname(location.pathname)
   const setActivePage = useCallback(
     (nextPage) => {
@@ -195,6 +208,7 @@ function App() {
   }, [initialAuthParams.verifyEmailToken])
 
   useEffect(() => {
+    if (isPublicRoute) return undefined
     const controller = new AbortController()
 
     async function verifySession() {
@@ -227,7 +241,7 @@ function App() {
 
     verifySession()
     return () => controller.abort()
-  }, [sessionCheckKey])
+  }, [sessionCheckKey, isPublicRoute])
 
   useEffect(() => {
     if (authStatus !== 'authenticated') return undefined
@@ -511,6 +525,10 @@ function App() {
     } else {
       setRefreshKey((key) => key + 1)
     }
+  }
+
+  if (isPublicRoute) {
+    return <PublicComplaintPage slug={publicSlug} />
   }
 
   if (authStatus === 'checking') {

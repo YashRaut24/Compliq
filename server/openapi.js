@@ -19,6 +19,8 @@ const openApiSpec = {
     { name: "Complaints" },
     { name: "Bulk Import" },
     { name: "Stats" },
+    { name: "Public Intake" },
+    { name: "Webhooks" },
   ],
   components: {
     securitySchemes: {
@@ -411,6 +413,65 @@ const openApiSpec = {
           { name: "days", in: "query", schema: { type: "integer", default: 30, minimum: 1, maximum: 90 } },
         ],
         responses: { 200: { description: "LLM usage summary" } },
+      },
+    },
+    "/api/businesses/{id}/inbound-config": {
+      get: {
+        tags: ["Businesses"],
+        summary: "Get public form URL, webhook URLs, and webhook secret",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Inbound config" }, 404: { description: "Not found" } },
+      },
+    },
+    "/api/businesses/{id}/rotate-webhook-secret": {
+      post: {
+        tags: ["Businesses"],
+        summary: "Rotate the business inbound webhook secret / verify token",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Rotated config" }, 404: { description: "Not found" } },
+      },
+    },
+    "/api/public/businesses/{slug}": {
+      get: {
+        tags: ["Public Intake"],
+        security: [],
+        summary: "Fetch public business info for the shareable complaint form",
+        parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Public form metadata" }, 404: { description: "Form disabled or not found" } },
+      },
+    },
+    "/api/public/businesses/{slug}/complaints": {
+      post: {
+        tags: ["Public Intake"],
+        security: [],
+        summary: "Submit a customer complaint via public form (rate-limited, honeypot + optional Turnstile CAPTCHA)",
+        parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 201: { description: "Complaint received" }, 400: { description: "Validation or CAPTCHA failed" }, 429: { description: "Rate limit exceeded" } },
+      },
+    },
+    "/api/webhooks/email/{slug}": {
+      post: {
+        tags: ["Webhooks"],
+        security: [],
+        summary: "Receive inbound forwarded email complaint (X-Webhook-Secret header)",
+        parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 201: { description: "Created" }, 200: { description: "Duplicate ignored" }, 401: { description: "Invalid secret" } },
+      },
+    },
+    "/api/webhooks/whatsapp/{slug}": {
+      get: {
+        tags: ["Webhooks"],
+        security: [],
+        summary: "Meta WhatsApp Business webhook verification handshake",
+        parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Challenge echoed" }, 403: { description: "Verification failed" } },
+      },
+      post: {
+        tags: ["Webhooks"],
+        security: [],
+        summary: "Receive WhatsApp Business Cloud API text message events (X-Hub-Signature-256)",
+        parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Accepted with created/duplicate counts" }, 401: { description: "Invalid signature" } },
       },
     },
   },

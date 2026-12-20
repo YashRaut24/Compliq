@@ -108,10 +108,95 @@ async function processComplaint(input, ownerId) {
     message: normalizedMessage,
     source: parsed.source,
     customerContact: parsed.customerContact || "",
+    intakeChannel: "manual",
     ...analysis,
     replyDraft: safeReplyDraft,
     status: "new",
   });
 }
 
-module.exports = { processComplaint, safeFallbackReply, resolveSafeReplyDraft };
+async function processInboundComplaint(
+  { message, source = "other", customerContact = "", intakeChannel = "public_form", externalMessageId = null },
+  business
+) {
+  if (!business || !business._id) {
+    throw pipelineError("Business not found", 404);
+  }
+
+  const normalizedMessage = String(message || "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (!normalizedMessage) {
+    throw pipelineError("Complaint message is required", 400);
+  }
+
+  const trimmedMessage = normalizedMessage.slice(0, 5000);
+  const trimmedContact = String(customerContact || "").trim().slice(0, 254);
+  const cleanExternalId = externalMessageId
+    ? String(externalMessageId).trim().slice(0, 255)
+    : null;
+
+  if (cleanExternalId) {
+    const existing = await Complaint.findOne({
+      business: business._id,
+      externalMessageId: cleanExternalId,
+    }).lean();
+    if (existing) {
+      return { complaint: existing, duplicate: true };
+    }
+  }
+
+  const refundPolicy =
+    typeof business.refundPolicy === "string" && business.refundPolicy.trim()
+      ? business.refundPolicy.trim()
+      : DEFAULT_REFUND_POLICY;
+
+  const { analysis, safeReplyDraft } = await runWithRequestContext(
+    {
+      userId: business.owner ? String(business.owner) : undefined,
+      businessId: String(business._id),
+    },
+    async () => {
+      const result = await analyzeComplaint(trimmedMessage, refundPolicy);
+      const reply = await resolveSafeReplyDraft({
+        message: trimmedMessage,
+        refundPolicy,
+        analysis: result,
+      });
+      return { analysis: result, safeReplyDraft: reply };
+    }
+  );
+
+  try {
+    const complaint = await Complaint.create({
+      business: business._id,
+      message: trimmedMessage,
+      source,
+      customerContact: trimmedContact,
+      intakeChannel,
+      externalMessageId: cleanExternalId,
+      ...analysis,
+      replyDraft: safeReplyDraft,
+      status: "new",
+    });
+    return { complaint, duplicate: false };
+  } catch (error) {
+    if (error?.code === 11000 && cleanExternalId) {
+      const existing = await Complaint.findOne({
+        business: business._id,
+        externalMessageId: cleanExternalId,
+      }).lean();
+      if (existing) {
+        return { complaint: existing, duplicate: true };
+      }
+    }
+    throw error;
+  }
+}
+
+module.exports = {
+  processComplaint,
+  processInboundComplaint,
+  safeFallbackReply,
+  resolveSafeReplyDraft,
+};

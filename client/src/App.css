@@ -2480,6 +2480,133 @@
   font-size: 9px;
 }
 
+.public-form-card {
+  width: min(100%, 500px);
+}
+
+.public-confirmation {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  text-align: center;
+}
+
+.public-confirmation h1 {
+  margin: 0;
+  color: #1d2823;
+  font-size: 20px;
+}
+
+.public-confirmation p {
+  margin: 0;
+  color: #6b746d;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.public-check-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #2f6b3e;
+  background: #e7f4ed;
+  border-radius: 50%;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.public-reference code {
+  padding: 2px 6px;
+  color: #243b2e;
+  background: #edf4ea;
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+}
+
+.public-captcha {
+  display: flex;
+  justify-content: center;
+}
+
+.settings-inbound-section {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #eef0ec;
+}
+
+.settings-inbound-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-inbound-header h3 {
+  margin: 0;
+  color: #344039;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.settings-inbound-header p {
+  margin: 4px 0 0;
+  color: #8c958e;
+  font-size: 10px;
+}
+
+.inbound-toggle-on {
+  color: #2f6b3e;
+  background: #eef6ef;
+  border-color: #c4d7be;
+}
+
+.inbound-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.inbound-row {
+  display: grid;
+  gap: 5px;
+}
+
+.inbound-row label {
+  color: #4a574e;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.inbound-copy-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.inbound-copy-group code {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 9px;
+  color: #303a35;
+  background: #f6f8f4;
+  border: 1px solid #e2e6e0;
+  border-radius: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.inbound-copy-group .secondary-button {
+  min-height: 30px;
+  padding: 0 10px;
+  text-decoration: none;
+}
+
 .pagination-controls {
   display: flex;
   align-items: center;

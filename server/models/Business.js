@@ -23,6 +23,23 @@ const businessSchema = new mongoose.Schema(
       default: "",
       maxlength: 2000,
     },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true,
+      maxlength: 100,
+    },
+    publicFormEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    inboundWebhookSecret: {
+      type: String,
+      select: false,
+      default: null,
+    },
   },
   { timestamps: true }
 );

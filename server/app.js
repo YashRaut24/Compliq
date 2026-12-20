@@ -16,6 +16,7 @@ const authRoutes = require("./routes/authRoutes");
 const complaintRoutes = require("./routes/complaintRoutes");
 const statsRoutes = require("./routes/statsRoutes");
 const businessRoutes = require("./routes/businessRoutes");
+const { publicRouter, webhookRouter } = require("./routes/inboundRoutes");
 const { requireAuth } = require("./middleware/authMiddleware");
 const { requestContextMiddleware } = require("./middleware/requestContext");
 const { getJwtSecret } = require("./services/auth");
@@ -85,7 +86,16 @@ const aiComplaintLimiter = rateLimit({
 app.set("trust proxy", 1);
 app.use(requestContextMiddleware);
 app.use(helmet());
-app.use(express.json({ limit: "100kb" }));
+app.use(
+  express.json({
+    limit: "100kb",
+    verify(req, _res, buf) {
+      if (req.originalUrl && req.originalUrl.startsWith("/api/webhooks/")) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 app.use(
   cors({
     origin(origin, callback) {
@@ -129,6 +139,8 @@ app.post("/api/auth/forgot-password", authLimiter);
 app.post("/api/auth/reset-password", authLimiter);
 app.post("/api/auth/verify-email", authLimiter);
 app.post("/api/auth/resend-verification", authLimiter);
+app.use("/api/public", publicRouter);
+app.use("/api/webhooks", webhookRouter);
 app.use("/api/auth", authRoutes);
 
 app.use("/api/complaints", requireAuth);
