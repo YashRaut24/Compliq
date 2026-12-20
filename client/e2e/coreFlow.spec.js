@@ -22,9 +22,9 @@ test('landing page, dark/light toggle, dedicated feature pages, and core complai
   await page.getByRole('tab', { name: 'Late catering' }).click()
   await expect(page.getByText(/catering order was due/i)).toBeVisible()
 
-  // Public nav pages live on separate routes (/index, /process, /guardrails)
-  await page.getByRole('link', { name: 'Index', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/index$/)
+  // Public nav pages live on separate routes (/home, /process, /guardrails)
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/home$/)
   await expect(page.getByRole('heading', { name: 'Six focused pages. Zero clutter.' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Process', exact: true }).first().click()

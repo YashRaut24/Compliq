@@ -67,36 +67,54 @@ const LEDGER_FEATURES = [
     route: '/new',
     title: 'Policy-checked AI triage',
     body: 'Groq classifies every message by category, priority, and sentiment, drafts a reply, and validates it against your written refund policy before anyone sends it.',
+    image: '/images/feature-01-triage.jpg',
+    imageAlt: 'Visualization of customer messages passing through a policy-checked AI triage filter',
+    layout: 'text-left',
   },
   {
     num: '02',
     route: '/inbound',
     title: 'Public form & signed webhooks',
     body: 'Give customers a clean /submit link with rate limiting, honeypot protection, and optional Turnstile CAPTCHA. Connect forwarded email and HMAC-verified WhatsApp Business webhooks.',
+    image: '/images/feature-02-inbound.jpg',
+    imageAlt: 'Visualization of web form, email, and WhatsApp complaints routing through verified webhooks',
+    layout: 'image-left',
   },
   {
     num: '03',
     route: '/bulk-import',
     title: 'Background CSV import queue',
     body: 'Upload up to 100 rows at once. Jobs persist in MongoDB, process asynchronously, report per-row errors, support cancellation, and resume cleanly after restarts.',
+    image: '/images/feature-03-bulk.jpg',
+    imageAlt: 'Visualization of stacked CSV rows moving through an asynchronous import queue with progress indicators',
+    layout: 'text-left',
   },
   {
     num: '04',
     route: '/inbox',
     title: 'Threads, screenshots & reopen rules',
     body: 'Keep multi-turn customer follow-ups together, attach PNG/JPEG/WebP/PDF evidence up to 5 MB, and reopen resolved tickets automatically when a customer writes back.',
+    image: '/images/feature-04-threads.jpg',
+    imageAlt: 'Visualization of multi-turn conversation threads, attached screenshots, and an automatic reopen loop',
+    layout: 'image-left',
   },
   {
     num: '05',
     route: '/team',
     title: 'Workspace roles & audit trail',
     body: 'Invite staff as owner or member, assign complaints, leave private internal notes separate from customer replies, and inspect who changed or sent every message.',
+    image: '/images/feature-05-team.jpg',
+    imageAlt: 'Visualization of workspace team roles, private internal notes, and chronological audit timeline',
+    layout: 'text-left',
   },
   {
     num: '06',
     route: '/dashboard',
     title: 'Operations & LLM cost telemetry',
     body: 'Read category, priority, sentiment, and resolution breakdowns alongside Groq token usage, response latency, and estimated spend per model.',
+    image: '/images/feature-06-analytics.jpg',
+    imageAlt: 'Visualization of complaint analytics charts alongside LLM token and latency telemetry',
+    layout: 'image-left',
   },
 ]
 
@@ -148,7 +166,7 @@ const GUARDRAIL_EXAMPLES = [
 function PublicHeader({ theme, onToggleTheme }) {
   const { pathname } = useLocation()
   const navItems = [
-    { to: '/index', label: 'Index' },
+    { to: '/home', label: 'Home' },
     { to: '/process', label: 'Process' },
     { to: '/guardrails', label: 'Guardrails' },
   ]
@@ -156,7 +174,7 @@ function PublicHeader({ theme, onToggleTheme }) {
   return (
     <header className="lp-nav">
       <div className="lp-nav-inner">
-        <Link to="/" className="lp-brand" aria-label="Compliq home">
+        <Link to="/" className="lp-brand" aria-label="Compliq overview">
           <span className="brand-mark">C</span>
           <span className="lp-brand-word">compliq<span className="brand-period">.</span></span>
         </Link>
@@ -166,8 +184,16 @@ function PublicHeader({ theme, onToggleTheme }) {
             <Link
               key={item.to}
               to={item.to}
-              className={pathname === item.to ? 'active' : ''}
-              aria-current={pathname === item.to ? 'page' : undefined}
+              className={
+                pathname === item.to || (item.to === '/home' && pathname === '/index')
+                  ? 'active'
+                  : ''
+              }
+              aria-current={
+                pathname === item.to || (item.to === '/home' && pathname === '/index')
+                  ? 'page'
+                  : undefined
+              }
             >
               {item.label}
             </Link>
@@ -191,16 +217,7 @@ function PublicHeader({ theme, onToggleTheme }) {
 function PublicFooter() {
   return (
     <footer className="lp-footer">
-      <div className="lp-footer-inner">
-        <Link to="/" className="lp-brand">
-          <span className="brand-mark">C</span>
-          <span className="lp-brand-word">compliq<span className="brand-period">.</span></span>
-        </Link>
-        <div className="lp-footer-links">
-          <Link to="/index">Index</Link>
-          <Link to="/process">Process</Link>
-          <Link to="/guardrails">Guardrails</Link>
-        </div>
+      <div className="lp-footer-inner lp-footer-minimal">
         <span className="lp-footer-note">COMPLAINT OPERATIONS · BUILT FOR REAL TEAMS</span>
       </div>
     </footer>
@@ -309,10 +326,10 @@ function HeroPage() {
       </section>
 
       <section className="lp-route-strip" aria-label="Explore Compliq">
-        <Link to="/index" className="lp-route-tile">
-          <span className="lp-mono-label">01 / INDEX</span>
+        <Link to="/home" className="lp-route-tile">
+          <span className="lp-mono-label">01 / HOME</span>
           <strong>Explore all six modules</strong>
-          <span className="lp-route-arrow">View Index →</span>
+          <span className="lp-route-arrow">View Home →</span>
         </Link>
         <Link to="/process" className="lp-route-tile">
           <span className="lp-mono-label">02 / PROCESS</span>
@@ -329,12 +346,12 @@ function HeroPage() {
   )
 }
 
-function IndexPage() {
+function HomeShowcasePage() {
   return (
     <section className="lp-ledger-section lp-page-fill">
       <div className="lp-band-head lp-band-head-row">
         <div>
-          <span className="lp-mono-label">CAPABILITY INDEX</span>
+          <span className="lp-mono-label">HOME / CAPABILITIES</span>
           <h1>Six focused pages. Zero clutter.</h1>
           <p className="lp-sub-lead">
             Every workflow inside Compliq lives on its own route with tenant-isolated security and zero hidden menus.
@@ -346,15 +363,27 @@ function IndexPage() {
         </Link>
       </div>
 
-      <div className="lp-ledger-grid">
+      <div className="lp-showcase-stack">
         {LEDGER_FEATURES.map((feature) => (
-          <article key={feature.num} className="lp-ledger-cell">
-            <div className="lp-cell-top">
-              <span className="lp-cell-num">{feature.num}</span>
-              <code className="lp-cell-route">{feature.route}</code>
+          <article
+            key={feature.num}
+            className={`lp-showcase-row ${feature.layout === 'image-left' ? 'is-image-left' : 'is-text-left'}`}
+          >
+            <div className="lp-showcase-text">
+              <div className="lp-cell-top">
+                <span className="lp-cell-num">{feature.num}</span>
+                <code className="lp-cell-route">{feature.route}</code>
+              </div>
+              <h2>{feature.title}</h2>
+              <p>{feature.body}</p>
             </div>
-            <h3>{feature.title}</h3>
-            <p>{feature.body}</p>
+            <div className="lp-showcase-media">
+              <img
+                src={feature.image}
+                alt={feature.imageAlt}
+                loading="lazy"
+              />
+            </div>
           </article>
         ))}
       </div>
@@ -458,13 +487,13 @@ function GuardrailsPage() {
   )
 }
 
-export function LandingPage({ theme, onToggleTheme, page = 'home' }) {
+export function LandingPage({ theme, onToggleTheme, page = 'hero' }) {
   return (
     <div className="lp-shell">
       <PublicHeader theme={theme} onToggleTheme={onToggleTheme} />
       <main className="lp-main">
-        {page === 'index' ? (
-          <IndexPage />
+        {page === 'home' ? (
+          <HomeShowcasePage />
         ) : page === 'process' ? (
           <ProcessPage />
         ) : page === 'guardrails' ? (
