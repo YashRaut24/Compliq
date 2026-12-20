@@ -62,6 +62,7 @@ function App() {
   const [submitBusinessId, setSubmitBusinessId] = useState(getStoredBusinessId)
   const [newMessage, setNewMessage] = useState('')
   const [newSource, setNewSource] = useState('email')
+  const [newContact, setNewContact] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
@@ -343,12 +344,17 @@ function App() {
     setSubmitSuccess('')
 
     try {
-      await api.post('/complaints', {
+      const payload = {
         businessId: submitBusinessId.trim(),
         message: newMessage.trim(),
         source: newSource,
-      })
+      }
+      if (newContact.trim()) {
+        payload.customerContact = newContact.trim()
+      }
+      await api.post('/complaints', payload)
       setNewMessage('')
+      setNewContact('')
       setSubmitMode(null)
       setSubmitSuccess('Complaint submitted. Its analysis and reply draft are ready.')
       if (submitBusinessId && submitBusinessId !== activeBusinessId) {
@@ -706,6 +712,28 @@ function App() {
                         <option value="whatsapp">WhatsApp</option>
                         <option value="other">Other</option>
                       </select>
+                    </div>
+                    <div className="form-field form-field-wide">
+                      <label htmlFor="complaint-contact">
+                        Customer email or WhatsApp <span className="optional-label">OPTIONAL</span>
+                      </label>
+                      <input
+                        id="complaint-contact"
+                        type="text"
+                        value={newContact}
+                        onChange={(event) => setNewContact(event.target.value)}
+                        placeholder={
+                          newSource === 'whatsapp'
+                            ? 'e.g. +91 98765 43210 (include country code)'
+                            : newSource === 'email'
+                              ? 'e.g. customer@example.com'
+                              : 'e.g. customer@example.com or +91 98765 43210'
+                        }
+                        maxLength={254}
+                      />
+                      <span className="field-hint">
+                        Used to pre-fill one-click Email and WhatsApp reply links.
+                      </span>
                     </div>
                     <div className="form-field form-field-wide">
                       <label htmlFor="complaint-message">Customer message</label>

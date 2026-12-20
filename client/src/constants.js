@@ -63,3 +63,28 @@ export function formatDate(value) {
 export function titleCase(value = '') {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
+
+export function isValidEmail(value = '') {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim())
+}
+
+export function normalizeWhatsAppPhone(value = '') {
+  const digits = String(value).replace(/\D/g, '')
+  if (digits.length < 7 || digits.length > 15) return ''
+  return digits
+}
+
+export function buildMailtoUrl({ to = '', subject = '', body = '' } = {}) {
+  const recipient = isValidEmail(to) ? String(to).trim() : ''
+  const params = []
+  if (subject) params.push(`subject=${encodeURIComponent(subject)}`)
+  if (body) params.push(`body=${encodeURIComponent(body)}`)
+  const query = params.length > 0 ? `?${params.join('&')}` : ''
+  return `mailto:${recipient}${query}`
+}
+
+export function buildWhatsAppUrl({ phone = '', text = '' } = {}) {
+  const digits = normalizeWhatsAppPhone(phone)
+  const query = text ? `?text=${encodeURIComponent(text)}` : ''
+  return `https://wa.me/${digits}${query}`
+}

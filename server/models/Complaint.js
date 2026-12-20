@@ -17,6 +17,12 @@ const complaintSchema = new mongoose.Schema(
       enum: ["whatsapp", "email", "other"],
       default: "other",
     },
+    customerContact: {
+      type: String,
+      trim: true,
+      maxlength: 254,
+      default: "",
+    },
     issueType: {
       type: String,
       enum: ["refund", "delay", "abuse", "other"],

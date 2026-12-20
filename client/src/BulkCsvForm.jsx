@@ -10,9 +10,9 @@ export function BulkCsvForm({ activeBusinessId, activeBusinessName, onUploadComp
 
   function downloadTemplate() {
     const sampleRows = [
-      'businessId,message,source',
-      `${activeBusinessId},"My order arrived two days late and I need an update.",email`,
-      `${activeBusinessId},"I was billed twice for my monthly subscription.",whatsapp`,
+      'businessId,message,source,customerContact',
+      `${activeBusinessId},"My order arrived two days late and I need an update.",email,customer@example.com`,
+      `${activeBusinessId},"I was billed twice for my monthly subscription.",whatsapp,+919876543210`,
     ]
     const blob = new Blob([`${sampleRows.join('\n')}\n`], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -80,7 +80,8 @@ export function BulkCsvForm({ activeBusinessId, activeBusinessName, onUploadComp
         <div>
           <strong>CSV format requirements</strong>
           <p>
-            Required headers: <code>businessId,message,source</code> (up to 10 rows, max 1 MB).
+            Required headers: <code>businessId,message,source</code> (optional:{' '}
+            <code>customerContact</code>; up to 10 rows, max 1 MB).
             Active workspace ID: <code>{activeBusinessId}</code>
             {activeBusinessName ? ` (${activeBusinessName})` : ''}.
           </p>

@@ -2136,6 +2136,112 @@
   opacity: 0.6;
 }
 
+.reply-channel-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 9px;
+  color: #46574c;
+  background: #fff;
+  border: 1px solid #d9dfd6;
+  border-radius: 5px;
+  text-decoration: none;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1.2;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.reply-channel-button:hover {
+  background: #f2f5f0;
+  border-color: #c5cfc1;
+}
+
+.reply-channel-button.reply-channel-primary {
+  color: #2c4a39;
+  background: #edf4ea;
+  border-color: #c4d7be;
+}
+
+.reply-channel-button.reply-channel-primary:hover {
+  background: #e2ede0;
+}
+
+.reply-channel-whatsapp.reply-channel-primary {
+  color: #1f5c3a;
+  background: #e7f6ec;
+  border-color: #b7dfc4;
+}
+
+.reply-channel-whatsapp.reply-channel-primary:hover {
+  background: #d8efe0;
+}
+
+.reply-channel-button:focus-visible,
+.contact-edit-trigger:focus-visible {
+  outline: 2px solid #78916c;
+  outline-offset: 2px;
+}
+
+.complaint-meta {
+  flex-wrap: wrap;
+}
+
+.complaint-contact {
+  color: #4b5950;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.contact-edit-trigger {
+  padding: 2px 0;
+  color: #617a57;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.contact-edit-trigger:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.contact-edit-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.contact-edit-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  color: #303a35;
+  background: #fff;
+  border: 1px solid #e0e5df;
+  border-radius: 6px;
+  outline: 0;
+  font: inherit;
+  font-size: 10px;
+}
+
+.contact-edit-form input:focus {
+  border-color: #9bad91;
+  box-shadow: 0 0 0 3px #9bad911a;
+}
+
+.contact-edit-form .secondary-button,
+.contact-edit-form .submit-button {
+  min-height: 32px;
+  padding: 0 11px;
+}
+
 .pagination-controls {
   display: flex;
   align-items: center;

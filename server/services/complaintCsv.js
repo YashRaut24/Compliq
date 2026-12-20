@@ -1,6 +1,8 @@
 const { parse } = require("csv-parse/sync");
 
 const REQUIRED_HEADERS = ["businessId", "message", "source"];
+const OPTIONAL_HEADERS = ["customerContact"];
+const ALLOWED_HEADERS = [...REQUIRED_HEADERS, ...OPTIONAL_HEADERS];
 const MAX_ROWS = 10;
 
 function parseComplaintCsv(buffer) {
@@ -17,13 +19,17 @@ function parseComplaintCsv(buffer) {
 
   const [headers, ...rows] = records;
 
-  if (
-    headers.length !== REQUIRED_HEADERS.length ||
-    new Set(headers).size !== REQUIRED_HEADERS.length ||
-    !REQUIRED_HEADERS.every((header) => headers.includes(header))
-  ) {
+  const hasDuplicates = new Set(headers).size !== headers.length;
+  const hasAllRequired = REQUIRED_HEADERS.every((header) =>
+    headers.includes(header)
+  );
+  const hasOnlyAllowed = headers.every((header) =>
+    ALLOWED_HEADERS.includes(header)
+  );
+
+  if (hasDuplicates || !hasAllRequired || !hasOnlyAllowed) {
     throw new Error(
-      `CSV headers must be exactly: ${REQUIRED_HEADERS.join(",")}`
+      `CSV headers must be exactly: ${REQUIRED_HEADERS.join(",")} (optional: ${OPTIONAL_HEADERS.join(",")})`
     );
   }
 
@@ -35,7 +41,7 @@ function parseComplaintCsv(buffer) {
     Object.fromEntries(
       headers.map((header, index) => {
         const value = row[index];
-        if (header === "source" && value === "") {
+        if ((header === "source" || header === "customerContact") && value === "") {
           return [header, undefined];
         }
         return [header, value];

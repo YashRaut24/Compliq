@@ -29,6 +29,7 @@ const ComplaintTriageSchema = z
     status: z.enum(["new", "in_review", "resolved"]).optional(),
     issueType: z.enum(["refund", "delay", "abuse", "other"]).optional(),
     priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
+    customerContact: z.string().trim().max(254).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one triage field is required",
@@ -97,6 +98,7 @@ exports.getComplaints = async (req, res) => {
         { replyDraft: searchRegex },
         { issueType: searchRegex },
         { source: searchRegex },
+        { customerContact: searchRegex },
       ];
     }
 

@@ -9,7 +9,14 @@ import {
   isPagination,
   isUser,
 } from '../src/api.js'
-import { formatDate, titleCase } from '../src/constants.js'
+import {
+  buildMailtoUrl,
+  buildWhatsAppUrl,
+  formatDate,
+  isValidEmail,
+  normalizeWhatsAppPhone,
+  titleCase,
+} from '../src/constants.js'
 
 test('derives HEALTH_URL cleanly from API_BASE_URL', () => {
   assert.equal(HEALTH_URL.endsWith('/health'), true)
@@ -30,8 +37,17 @@ test('validates user, business, complaint, pagination, and stats shapes', () => 
   assert.equal(isBusiness({ _id: 'b1', name: 'Cafe', refundPolicy: 123 }), false)
 
   assert.equal(
-    isComplaint({ _id: 'c1', message: 'Late order', replyStatus: 'approved' }),
+    isComplaint({
+      _id: 'c1',
+      message: 'Late order',
+      customerContact: 'maya@example.com',
+      replyStatus: 'approved',
+    }),
     true,
+  )
+  assert.equal(
+    isComplaint({ _id: 'c1', message: 'Late order', customerContact: 42 }),
+    false,
   )
   assert.equal(isComplaint({ _id: 'c1' }), false)
 
@@ -78,4 +94,34 @@ test('formats dates, titles, and request error messages', () => {
     'Schema mismatch',
   )
   assert.equal(getRequestErrorMessage({}, 'Fallback'), 'Fallback')
+})
+
+test('builds safe mailto and WhatsApp links from customer contact info', () => {
+  assert.equal(isValidEmail('maya@example.com'), true)
+  assert.equal(isValidEmail('+91 98765 43210'), false)
+  assert.equal(normalizeWhatsAppPhone('+91 98765-43210'), '919876543210')
+  assert.equal(normalizeWhatsAppPhone('12345'), '')
+  assert.equal(normalizeWhatsAppPhone('maya@example.com'), '')
+
+  assert.equal(
+    buildMailtoUrl({
+      to: 'maya@example.com',
+      subject: 'Re: Refund (#123456)',
+      body: 'Thanks for reaching out.',
+    }),
+    'mailto:maya@example.com?subject=Re%3A%20Refund%20(%23123456)&body=Thanks%20for%20reaching%20out.',
+  )
+  assert.equal(
+    buildMailtoUrl({ to: '+91 98765 43210', subject: 'Hello', body: 'Hi' }),
+    'mailto:?subject=Hello&body=Hi',
+  )
+
+  assert.equal(
+    buildWhatsAppUrl({ phone: '+91 98765 43210', text: 'Hello Maya!' }),
+    'https://wa.me/919876543210?text=Hello%20Maya!',
+  )
+  assert.equal(
+    buildWhatsAppUrl({ phone: 'maya@example.com', text: 'Hello!' }),
+    'https://wa.me/?text=Hello!',
+  )
 })

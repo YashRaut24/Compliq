@@ -11,6 +11,7 @@
   },
   "scripts": {
     "start": "node app.js",
+    "dev": "nodemon app.js",
     "test": "node --test services/replySafety.test.js tests/authAndTenancy.test.js tests/complaintWorkflows.test.js tests/aiAndPipeline.test.js tests/statsAndCsv.test.js"
   },
   "keywords": [],
@@ -27,5 +28,8 @@
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
   }
 }

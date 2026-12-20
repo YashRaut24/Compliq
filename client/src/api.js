@@ -128,7 +128,7 @@ export function isComplaint(value) {
     typeof value === 'object' &&
     (typeof value._id === 'string' || typeof value.id === 'string') &&
     typeof value.message === 'string' &&
-    ['issueType', 'source', 'replyDraft', 'replyStatus'].every(
+    ['issueType', 'source', 'customerContact', 'replyDraft', 'replyStatus'].every(
       (key) => value[key] === undefined || typeof value[key] === 'string',
     )
   )

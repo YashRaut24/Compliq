@@ -200,7 +200,7 @@ test("GET /api/complaints supports server-side search and pagination", async (t)
   assert.equal(recorder.skip, 10);
   assert.equal(recorder.limit, 10);
   assert.ok(Array.isArray(capturedFilter.$or));
-  assert.equal(capturedFilter.$or.length, 4);
+  assert.equal(capturedFilter.$or.length, 5);
   assert.equal(capturedFilter.$or[0].message.test("Order (delayed)"), true);
   assert.deepEqual(res.body.pagination, {
     page: 2,
@@ -248,12 +248,18 @@ test("PATCH /api/complaints/:id updates triage fields and DELETE removes owned c
     method: "PATCH",
     url: `/api/complaints/${complaintId}`,
     headers: { Authorization: `Bearer ${token}` },
-    body: { status: "in_review", priority: "urgent", issueType: "delay" },
+    body: {
+      status: "in_review",
+      priority: "urgent",
+      issueType: "delay",
+      customerContact: "maya@example.com",
+    },
   });
   assert.equal(validPatch.status, 200);
   assert.equal(validPatch.body.complaint.status, "in_review");
   assert.equal(validPatch.body.complaint.priority, "urgent");
   assert.equal(validPatch.body.complaint.issueType, "delay");
+  assert.equal(validPatch.body.complaint.customerContact, "maya@example.com");
 
   const foreignPatch = await invokeApp({
     method: "PATCH",

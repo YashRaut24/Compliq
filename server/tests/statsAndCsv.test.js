@@ -168,6 +168,21 @@ test("parseComplaintCsv validates headers, row limits, BOM, and quoted fields", 
   assert.equal(rows.length, 1);
   assert.equal(rows[0].message, "Delayed, still waiting");
   assert.equal(rows[0].source, "whatsapp");
+
+  const withContactCsv =
+    'businessId,message,source,customerContact\nbiz1,"Late order",email,maya@example.com\nbiz1,"Call back",whatsapp,\n';
+  const contactRows = parseComplaintCsv(Buffer.from(withContactCsv, "utf8"));
+  assert.equal(contactRows.length, 2);
+  assert.equal(contactRows[0].customerContact, "maya@example.com");
+  assert.equal(contactRows[1].customerContact, undefined);
+
+  assert.throws(
+    () =>
+      parseComplaintCsv(
+        Buffer.from("businessId,message,source,extraCol\n1,hi,email,x\n", "utf8")
+      ),
+    /headers must be exactly/
+  );
 });
 
 test("GET /health reflects mongoose connection state", async (t) => {

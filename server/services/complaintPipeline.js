@@ -16,6 +16,7 @@ const ComplaintInputSchema = z.strictObject({
     .refine((id) => mongoose.isValidObjectId(id), "Invalid businessId"),
   message: z.string().trim().min(1).max(5000),
   source: z.enum(["whatsapp", "email", "other"]).default("other"),
+  customerContact: z.string().trim().max(254).optional(),
 });
 
 function pipelineError(message, statusCode) {
@@ -99,6 +100,7 @@ async function processComplaint(input, ownerId) {
     business: business._id,
     message: normalizedMessage,
     source: parsed.source,
+    customerContact: parsed.customerContact || "",
     ...analysis,
     replyDraft: safeReplyDraft,
     status: "new",
