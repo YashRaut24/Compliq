@@ -235,8 +235,8 @@ export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSett
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={priorityData} layout="vertical" margin={{ top: 8, right: 12, bottom: 4, left: 2 }}>
                       <CartesianGrid stroke="#edf0eb" horizontal={false} />
-                      <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 10 }} />
-                      <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 10 }} width={58} />
+                      <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 12 }} />
+                      <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 12 }} width={72} />
                       <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
                       <Bar dataKey="count" name="Complaints" fill="#809574" radius={[0, 5, 5, 0]} barSize={17} />
                     </BarChart>
@@ -253,8 +253,8 @@ export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSett
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={statusData} margin={{ top: 14, right: 8, bottom: 0, left: -18 }}>
                       <CartesianGrid stroke="#edf0eb" vertical={false} />
-                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 10 }} />
-                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 10 }} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 12 }} />
+                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 12 }} />
                       <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
                       <Bar dataKey="count" name="Complaints" fill="#9aab8f" radius={[5, 5, 0, 0]} barSize={35} />
                     </BarChart>
@@ -271,8 +271,8 @@ export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSett
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={sentimentData} margin={{ top: 14, right: 8, bottom: 0, left: -18 }}>
                       <CartesianGrid stroke="#edf0eb" vertical={false} />
-                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 10 }} />
-                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 10 }} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 12 }} />
+                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 12 }} />
                       <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
                       <Bar dataKey="count" name="Complaints" radius={[5, 5, 0, 0]} barSize={35}>
                         {sentimentData.map((entry) => (

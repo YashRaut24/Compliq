@@ -174,11 +174,6 @@ export function NewComplaintPage({
           </div>
         </form>
       </section>
-
-      <aside className="settings-note">
-        <strong>What the AI checks</strong>
-        <p>Every submission is categorized as Refund, Delay, Abuse, or Other, scored Low to Urgent priority, tagged for sentiment, and verified against your business refund policy before drafting a reply.</p>
-      </aside>
     </div>
   )
 }

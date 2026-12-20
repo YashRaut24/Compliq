@@ -222,11 +222,6 @@ export function InboundPage({
           </div>
         )}
       </section>
-
-      <aside className="settings-note">
-        <strong>Deduplication built in</strong>
-        <p>Retried webhook deliveries from Resend or Meta are deduplicated automatically using the provider message ID so you never get duplicate tickets.</p>
-      </aside>
     </div>
   )
 }

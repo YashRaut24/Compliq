@@ -226,11 +226,6 @@ export function TeamPage({
           </div>
         )}
       </section>
-
-      <aside className="settings-note">
-        <strong>Role permissions</strong>
-        <p><strong>Owners</strong> can invite/remove members, rotate webhook secrets, and configure business policies. <strong>Members</strong> can triage complaints, add internal notes, and manage replies.</p>
-      </aside>
     </div>
   )
 }

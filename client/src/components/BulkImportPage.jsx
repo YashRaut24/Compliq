@@ -36,11 +36,6 @@ export function BulkImportPage({
           onUploadComplete={onUploadComplete}
         />
       </section>
-
-      <aside className="settings-note">
-        <strong>Async job queue</strong>
-        <p>Uploads return immediately with a queued job ID. Progress persists in MongoDB so you can safely switch pages or refresh and resume tracking anytime.</p>
-      </aside>
     </div>
   )
 }
