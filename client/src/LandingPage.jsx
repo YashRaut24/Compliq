@@ -394,39 +394,39 @@ function HomeShowcasePage() {
 function ProcessPage() {
   return (
     <section className="lp-workflow-section lp-page-fill">
-      <div className="lp-band-head lp-band-head-row">
-        <div>
-          <span className="lp-mono-label">OPERATING LOOP</span>
-          <h1>Built around how support teams actually work.</h1>
-          <p className="lp-sub-lead">
-            From raw inbound complaints to policy-checked replies, retries, and a complete audit record.
-          </p>
-        </div>
-        <Link to="/guardrails" className="lp-outline-btn lp-btn-lg">
-          Next: Guardrails →
-        </Link>
-      </div>
-
-      <div className="lp-workflow-grid">
-        {WORKFLOW_STEPS.map((step) => (
-          <div key={step.num} className="lp-workflow-col">
-            <div className="lp-workflow-meta">
-              <span>{step.num}</span>
-              <span>{step.label}</span>
-            </div>
-            <h3>{step.title}</h3>
-            <p>{step.body}</p>
-            <code className="lp-workflow-code">{step.meta}</code>
+      <div className="lp-process-split">
+        <div className="lp-process-left">
+          <div className="lp-process-left-sticky">
+            <span className="lp-mono-label">OPERATING LOOP</span>
+            <h1>Built around how support teams actually work.</h1>
+            <p className="lp-sub-lead">
+              From raw inbound complaints to policy-checked replies, retries, and a complete audit record.
+            </p>
+            <Link to="/guardrails" className="lp-outline-btn lp-btn-lg lp-process-next-btn">
+              Next: Guardrails →
+            </Link>
           </div>
-        ))}
+        </div>
+
+        <div className="lp-process-right">
+          {WORKFLOW_STEPS.map((step) => (
+            <div key={step.num} className="lp-process-step">
+              <div className="lp-workflow-meta">
+                <span>{step.num}</span>
+                <span>{step.label}</span>
+              </div>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+              <code className="lp-workflow-code">{step.meta}</code>
+            </div>
+          ))}
+        </div>
       </div>
 
       <section className="lp-closing">
-        <div className="lp-closing-inner">
-          <div>
-            <span className="lp-mono-label">READY TO TRY IT</span>
-            <h2>Launch your workspace in under a minute.</h2>
-          </div>
+        <div className="lp-closing-inner lp-closing-stacked">
+          <span className="lp-mono-label">READY TO TRY IT</span>
+          <h2>Launch your workspace in under a minute.</h2>
           <div className="lp-cta-row">
             <Link to="/register" className="lp-solid-btn lp-btn-lg">
               Get started
