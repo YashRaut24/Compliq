@@ -109,6 +109,84 @@ const complaintSchema = new mongoose.Schema(
       ],
       default: [],
     },
+    thread: {
+      type: [
+        {
+          sender: {
+            type: String,
+            enum: ["customer", "team"],
+            required: true,
+          },
+          authorName: {
+            type: String,
+            trim: true,
+            maxlength: 120,
+            default: "Customer",
+          },
+          body: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 5000,
+          },
+          channel: {
+            type: String,
+            enum: ["email", "whatsapp", "other"],
+            default: "other",
+          },
+          createdAt: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
+    attachments: {
+      type: [
+        {
+          filename: {
+            type: String,
+            required: true,
+            trim: true,
+          },
+          originalName: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 120,
+          },
+          mimeType: {
+            type: String,
+            required: true,
+            trim: true,
+          },
+          size: {
+            type: Number,
+            required: true,
+            min: 0,
+          },
+          uploadedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+          },
+          createdAt: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
+    reopenedAt: {
+      type: Date,
+      default: null,
+    },
+    lastCustomerReplyAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

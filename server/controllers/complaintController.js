@@ -14,7 +14,12 @@ const {
 const { getDeliveryCapabilities } = require("../services/outboundMailer");
 const { attemptLiveDelivery } = require("../services/deliveryRetryQueue");
 const { recordComplaintActivity } = require("../services/auditLog");
+const {
+  sanitizeOriginalName,
+  resolveSafeFilePath,
+} = require("../services/attachmentStorage");
 const { isBusinessMember } = require("./teamController");
+const fs = require("node:fs");
 const checkReplySafety = require("../services/replySafety");
 const {
   getOwnedBusinessIds,
@@ -509,7 +514,18 @@ exports.sendComplaintReply = async (req, res) => {
 
     const complaint = await Complaint.findOneAndUpdate(
       { _id: req.params.id, business: existing.business },
-      { $set: updates },
+      {
+        $set: updates,
+        $push: {
+          thread: {
+            sender: "team",
+            authorName: req.user.name || req.user.email || "Team",
+            body: draft,
+            channel,
+            createdAt: now,
+          },
+        },
+      },
       { new: true, runValidators: true }
     ).lean();
 
@@ -893,5 +909,258 @@ exports.getComplaintActivity = async (req, res) => {
     logger.error({ err: error }, "complaints.activity_fetch_failed");
     captureException(error, { tags: { area: "complaints" } });
     return res.status(500).json({ message: "Failed to load activity log" });
+  }
+};
+
+const ThreadMessageSchema = z.strictObject({
+  sender: z.enum(["customer", "team"]),
+  body: z.string().trim().min(1, "Message cannot be empty").max(5000),
+  channel: z.enum(["email", "whatsapp", "other"]).optional(),
+  authorName: z.string().trim().max(120).optional(),
+  markResolved: z.boolean().optional(),
+});
+
+exports.addThreadMessage = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  let input;
+  try {
+    input = ThreadMessageSchema.parse(req.body);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: error.issues[0]?.message || "Invalid thread message",
+        errors: error.issues,
+      });
+    }
+    throw error;
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    if (input.sender === "team") {
+      const refundPolicy = await getBusinessRefundPolicy(existing.business);
+      try {
+        checkReplySafety(input.body, {
+          refundPolicy,
+          issueType: existing.issueType,
+          source: "human",
+        });
+      } catch {
+        return res.status(400).json({
+          message: "Reply violates the refund policy and cannot be posted",
+        });
+      }
+    }
+
+    const now = new Date();
+    const channel = input.channel || existing.source || "other";
+    const entry = {
+      sender: input.sender,
+      authorName:
+        input.authorName ||
+        (input.sender === "team"
+          ? req.user.name || req.user.email || "Team"
+          : existing.customerContact || "Customer"),
+      body: input.body,
+      channel,
+      createdAt: now,
+    };
+
+    const setFields = {};
+    let reopened = false;
+
+    if (input.sender === "customer") {
+      setFields.lastCustomerReplyAt = now;
+      if (existing.status === "resolved") {
+        setFields.status = "in_review";
+        setFields.reopenedAt = now;
+        reopened = true;
+      }
+    } else if (input.markResolved) {
+      setFields.status = "resolved";
+    }
+
+    const updateDoc = { $push: { thread: entry } };
+    if (Object.keys(setFields).length > 0) {
+      updateDoc.$set = setFields;
+    }
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: existing.business },
+      updateDoc,
+      { new: true }
+    ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "thread_message_added",
+      details: { sender: input.sender, channel },
+    });
+
+    if (reopened) {
+      recordComplaintActivity({
+        complaintId: complaint._id,
+        businessId: complaint.business,
+        actor: req.user,
+        action: "complaint_reopened",
+        details: { reason: "customer_follow_up" },
+      });
+    }
+
+    return res.status(201).json({ complaint, reopened });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.thread_add_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to add message to thread" });
+  }
+};
+
+exports.uploadAttachment = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    if (req.file?.path) fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  if (!req.file) {
+    return res.status(400).json({ message: "Attachment file is required" });
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    if ((existing.attachments || []).length >= 10) {
+      fs.unlink(req.file.path, () => {});
+      return res
+        .status(400)
+        .json({ message: "Maximum 10 attachments per complaint." });
+    }
+
+    const attachmentMeta = {
+      filename: req.file.filename,
+      originalName: sanitizeOriginalName(req.file.originalname),
+      mimeType: req.file.mimetype,
+      size: req.file.size,
+      uploadedBy: req.user.id,
+      createdAt: new Date(),
+    };
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: existing.business },
+      { $push: { attachments: attachmentMeta } },
+      { new: true }
+    ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "attachment_uploaded",
+      details: {
+        originalName: attachmentMeta.originalName,
+        mimeType: attachmentMeta.mimeType,
+        size: attachmentMeta.size,
+      },
+    });
+
+    return res.status(201).json({ complaint });
+  } catch (error) {
+    if (req.file?.path) fs.unlink(req.file.path, () => {});
+    logger.error({ err: error }, "complaints.attachment_upload_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to upload attachment" });
+  }
+};
+
+exports.downloadAttachment = async (req, res) => {
+  if (
+    !mongoose.isValidObjectId(req.params.id) ||
+    !mongoose.isValidObjectId(req.params.attachmentId)
+  ) {
+    return res.status(400).json({ message: "Invalid ID" });
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const attachment = (existing.attachments || []).find(
+      (item) => String(item._id) === String(req.params.attachmentId)
+    );
+    if (!attachment) {
+      return res.status(404).json({ message: "Attachment not found" });
+    }
+
+    const safePath = resolveSafeFilePath(attachment.filename);
+    if (!safePath || !fs.existsSync(safePath)) {
+      return res.status(404).json({ message: "Attachment file unavailable" });
+    }
+
+    const isImage = attachment.mimeType.startsWith("image/");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Type", attachment.mimeType);
+    res.setHeader(
+      "Content-Disposition",
+      `${isImage ? "inline" : "attachment"}; filename="${sanitizeOriginalName(attachment.originalName)}"`
+    );
+    return res.sendFile(safePath);
+  } catch (error) {
+    logger.error({ err: error }, "complaints.attachment_download_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to download attachment" });
+  }
+};
+
+exports.deleteAttachment = async (req, res) => {
+  if (
+    !mongoose.isValidObjectId(req.params.id) ||
+    !mongoose.isValidObjectId(req.params.attachmentId)
+  ) {
+    return res.status(400).json({ message: "Invalid ID" });
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const attachment = (existing.attachments || []).find(
+      (item) => String(item._id) === String(req.params.attachmentId)
+    );
+    if (!attachment) {
+      return res.status(404).json({ message: "Attachment not found" });
+    }
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: existing.business },
+      { $pull: { attachments: { _id: attachment._id } } },
+      { new: true }
+    ).lean();
+
+    const safePath = resolveSafeFilePath(attachment.filename);
+    if (safePath) {
+      fs.unlink(safePath, () => {});
+    }
+
+    return res.status(200).json({ complaint });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.attachment_delete_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to delete attachment" });
   }
 };

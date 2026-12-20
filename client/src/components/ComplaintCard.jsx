@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, getRequestErrorMessage, isComplaint } from '../api'
+import { api, API_BASE_URL, getRequestErrorMessage, isComplaint } from '../api'
 import {
   buildMailtoUrl,
   buildWhatsAppUrl,
@@ -30,6 +30,9 @@ const ACTIVITY_LABELS = {
   reply_sent: 'sent reply',
   reply_retried: 'retried reply delivery',
   note_added: 'added an internal note',
+  thread_message_added: 'posted in conversation thread',
+  complaint_reopened: 'reopened complaint',
+  attachment_uploaded: 'uploaded attachment',
   complaint_deleted: 'deleted complaint',
 }
 
@@ -68,8 +71,23 @@ export function ComplaintCard({
   const [activityLoading, setActivityLoading] = useState(false)
   const [activityError, setActivityError] = useState('')
 
+  const [showThread, setShowThread] = useState(false)
+  const [threadSender, setThreadSender] = useState('customer')
+  const [threadBody, setThreadBody] = useState('')
+  const [savingThread, setSavingThread] = useState(false)
+  const [threadError, setThreadError] = useState('')
+  const [threadNotice, setThreadNotice] = useState('')
+
+  const [showAttachments, setShowAttachments] = useState(false)
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  const [attachmentError, setAttachmentError] = useState('')
+
   const internalNotes = Array.isArray(complaint.internalNotes)
     ? complaint.internalNotes
+    : []
+  const threadMessages = Array.isArray(complaint.thread) ? complaint.thread : []
+  const attachments = Array.isArray(complaint.attachments)
+    ? complaint.attachments
     : []
 
   const replyStatus = complaint.replyStatus || 'draft'
@@ -191,6 +209,68 @@ export function ComplaintCard({
       setNoteError(getRequestErrorMessage(requestError, 'Could not add internal note.'))
     } finally {
       setSavingNote(false)
+    }
+  }
+
+  async function handleAddThreadMessage(event) {
+    event.preventDefault()
+    if (!threadBody.trim()) return
+    setSavingThread(true)
+    setThreadError('')
+    setThreadNotice('')
+    try {
+      const response = await api.post(`/complaints/${id}/thread`, {
+        sender: threadSender,
+        body: threadBody.trim(),
+        channel: complaint.source || 'other',
+      })
+      if (isComplaint(response.data?.complaint)) {
+        onComplaintUpdated(response.data.complaint)
+      }
+      setThreadBody('')
+      if (response.data?.reopened) {
+        setThreadNotice('Customer follow-up reopened this complaint (moved to In review).')
+      }
+    } catch (requestError) {
+      setThreadError(getRequestErrorMessage(requestError, 'Could not add message to thread.'))
+    } finally {
+      setSavingThread(false)
+    }
+  }
+
+  async function handleUploadAttachment(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setUploadingAttachment(true)
+    setAttachmentError('')
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const response = await api.post(`/complaints/${id}/attachments`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      if (isComplaint(response.data?.complaint)) {
+        onComplaintUpdated(response.data.complaint)
+      }
+    } catch (requestError) {
+      setAttachmentError(
+        getRequestErrorMessage(requestError, 'Could not upload attachment (PNG, JPEG, WebP, GIF, or PDF, max 5 MB).'),
+      )
+    } finally {
+      setUploadingAttachment(false)
+    }
+  }
+
+  async function handleDeleteAttachment(attachmentId) {
+    setAttachmentError('')
+    try {
+      const response = await api.delete(`/complaints/${id}/attachments/${attachmentId}`)
+      if (isComplaint(response.data?.complaint)) {
+        onComplaintUpdated(response.data.complaint)
+      }
+    } catch (requestError) {
+      setAttachmentError(getRequestErrorMessage(requestError, 'Could not delete attachment.'))
     }
   }
 
@@ -367,6 +447,9 @@ export function ComplaintCard({
             <span className={`badge status-badge status-${complaint.status || 'new'}`}>
               {titleCase(complaint.status || 'new')}
             </span>
+            {complaint.reopenedAt && complaint.status !== 'resolved' && (
+              <span className="badge reopened-badge">Reopened</span>
+            )}
           </div>
           <span className="complaint-date">{formatDate(complaint.createdAt)}</span>
         </div>
@@ -682,6 +765,20 @@ export function ComplaintCard({
         <div className="collab-toolbar">
           <button
             type="button"
+            className={`collab-toggle ${showThread ? 'active' : ''}`}
+            onClick={() => setShowThread((open) => !open)}
+          >
+            Thread ({threadMessages.length})
+          </button>
+          <button
+            type="button"
+            className={`collab-toggle ${showAttachments ? 'active' : ''}`}
+            onClick={() => setShowAttachments((open) => !open)}
+          >
+            Attachments ({attachments.length})
+          </button>
+          <button
+            type="button"
             className={`collab-toggle ${showNotes ? 'active' : ''}`}
             onClick={() => setShowNotes((open) => !open)}
           >
@@ -695,6 +792,128 @@ export function ComplaintCard({
             Activity log
           </button>
         </div>
+
+        {showThread && (
+          <section className="collab-panel" aria-label="Conversation thread">
+            <span className="reply-label">CONVERSATION THREAD</span>
+            {threadMessages.length === 0 ? (
+              <p className="reply-placeholder">No follow-up messages yet.</p>
+            ) : (
+              <ul className="thread-list">
+                {threadMessages.map((entry, idx) => (
+                  <li
+                    key={entry._id || idx}
+                    className={`thread-bubble thread-${entry.sender}`}
+                  >
+                    <div className="note-meta">
+                      <strong>
+                        {entry.sender === 'customer' ? 'Customer' : 'Team'} · {entry.authorName || ''}
+                      </strong>
+                      <span>{titleCase(entry.channel || 'other')} · {formatDate(entry.createdAt)}</span>
+                    </div>
+                    <p>{entry.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="thread-form" onSubmit={handleAddThreadMessage}>
+              <div className="thread-form-row">
+                <select
+                  aria-label="Message sender"
+                  value={threadSender}
+                  onChange={(event) => setThreadSender(event.target.value)}
+                  disabled={savingThread}
+                >
+                  <option value="customer">Customer follow-up</option>
+                  <option value="team">Team reply</option>
+                </select>
+                <span className="field-hint">
+                  {threadSender === 'customer' && complaint.status === 'resolved'
+                    ? 'Posting a customer follow-up will automatically reopen this complaint.'
+                    : 'Track multi-turn follow-ups on this ticket.'}
+                </span>
+              </div>
+              <textarea
+                value={threadBody}
+                onChange={(event) => setThreadBody(event.target.value)}
+                placeholder="Paste customer follow-up or record your team reply…"
+                rows={2}
+                maxLength={5000}
+                disabled={savingThread}
+              />
+              <div className="reply-form-actions">
+                <button
+                  type="submit"
+                  className="secondary-button"
+                  disabled={savingThread || !threadBody.trim()}
+                >
+                  {savingThread ? 'Posting…' : 'Add to thread'}
+                </button>
+              </div>
+            </form>
+            {threadError && <p className="form-error" role="alert">{threadError}</p>}
+            {threadNotice && <p className="success-message" role="status">{threadNotice}</p>}
+          </section>
+        )}
+
+        {showAttachments && (
+          <section className="collab-panel" aria-label="Attachments">
+            <span className="reply-label">SCREENSHOTS &amp; ATTACHMENTS (MAX 5 MB)</span>
+            {attachments.length === 0 ? (
+              <p className="reply-placeholder">No files attached yet.</p>
+            ) : (
+              <div className="attachments-grid">
+                {attachments.map((att) => {
+                  const fileUrl = `${API_BASE_URL}/complaints/${id}/attachments/${att._id}`
+                  const isImage = att.mimeType?.startsWith('image/')
+                  return (
+                    <div key={att._id} className="attachment-card">
+                      {isImage ? (
+                        <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                          <img
+                            src={fileUrl}
+                            alt={att.originalName}
+                            className="attachment-thumb"
+                          />
+                        </a>
+                      ) : (
+                        <a
+                          href={fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="attachment-pdf-link"
+                        >
+                          PDF
+                        </a>
+                      )}
+                      <div className="attachment-meta">
+                        <span title={att.originalName}>{att.originalName}</span>
+                        <button
+                          type="button"
+                          className="contact-edit-trigger"
+                          onClick={() => handleDeleteAttachment(att._id)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <label className="attachment-upload-label">
+              <span>{uploadingAttachment ? 'Uploading…' : '+ Attach image or PDF'}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                disabled={uploadingAttachment}
+                onChange={handleUploadAttachment}
+                className="sr-only"
+              />
+            </label>
+            {attachmentError && <p className="form-error" role="alert">{attachmentError}</p>}
+          </section>
+        )}
 
         {showNotes && (
           <section className="collab-panel" aria-label="Internal notes">

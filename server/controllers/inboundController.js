@@ -269,6 +269,55 @@ exports.receiveEmailWebhook = async (req, res) => {
       return res.status(400).json({ message: "Email webhook payload contains no message text" });
     }
 
+    // Match explicit complaint reference (#<6 hex chars>) to append to an existing thread and reopen if resolved.
+    const refMatch = emailData.message.match(/#([a-f0-9]{6})\b/i);
+    if (refMatch) {
+      const suffix = refMatch[1].toLowerCase();
+      const candidates = await Complaint.find({
+        business: business._id,
+        ...(emailData.from ? { customerContact: emailData.from } : {}),
+      })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .select("_id status externalMessageId thread")
+        .lean();
+
+      const matched = candidates.find((c) =>
+        String(c._id).toLowerCase().endsWith(suffix)
+      );
+      if (matched) {
+        const now = new Date();
+        const shouldReopen = matched.status === "resolved";
+        await Complaint.findOneAndUpdate(
+          { _id: matched._id, business: business._id },
+          {
+            $push: {
+              thread: {
+                sender: "customer",
+                authorName: emailData.from || "Customer",
+                body: emailData.message.slice(0, 5000),
+                channel: "email",
+                createdAt: now,
+              },
+            },
+            $set: {
+              lastCustomerReplyAt: now,
+              ...(shouldReopen
+                ? { status: "in_review", reopenedAt: now }
+                : {}),
+            },
+          }
+        );
+
+        return res.status(200).json({
+          accepted: true,
+          threaded: true,
+          reopened: shouldReopen,
+          complaintId: String(matched._id),
+        });
+      }
+    }
+
     const { complaint, duplicate } = await processInboundComplaint(
       {
         message: emailData.message,
