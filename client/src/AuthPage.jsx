@@ -1,12 +1,17 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, getRequestErrorMessage, isUser } from './api'
+import { ThemeToggle } from './components/ThemeToggle'
 
 export function AuthPage({
   onAuthenticated,
+  initialMode = 'login',
   initialResetToken = '',
   onResetTokenConsumed,
+  theme = 'light',
+  onToggleTheme,
 }) {
-  const [mode, setMode] = useState(() => (initialResetToken ? 'reset' : 'login'))
+  const [mode, setMode] = useState(() => (initialResetToken ? 'reset' : initialMode))
   const [resetToken, setResetToken] = useState(initialResetToken)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -118,11 +123,16 @@ export function AuthPage({
 
   return (
     <div className="auth-shell">
+      {onToggleTheme && (
+        <div className="auth-theme-corner">
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} compact />
+        </div>
+      )}
       <div className="auth-card">
-        <div className="auth-brand">
+        <Link to="/" className="auth-brand" style={{ textDecoration: 'none' }}>
           <span className="brand-mark">C</span>
           <span>compliq<span className="brand-period">.</span></span>
-        </div>
+        </Link>
 
         <div className="auth-header">
           <h1>{heading}</h1>

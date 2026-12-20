@@ -15,11 +15,17 @@ import {
   setUnauthorizedHandler,
 } from './api'
 import { AuthPage } from './AuthPage'
-import { BulkCsvForm } from './BulkCsvForm'
 import { ComplaintCard } from './components/ComplaintCard'
 import { Icon } from './components/Icon'
 import { SettingsPage } from './components/SettingsPage'
+import { NewComplaintPage } from './components/NewComplaintPage'
+import { BulkImportPage } from './components/BulkImportPage'
+import { InboundPage } from './components/InboundPage'
+import { TeamPage } from './components/TeamPage'
+import { ThemeToggle } from './components/ThemeToggle'
+import { LandingPage } from './LandingPage'
 import { PublicComplaintPage } from './PublicComplaintPage'
+import { applyTheme, getInitialTheme } from './theme'
 import {
   categories,
   COMPLAINTS_PAGE_SIZE,
@@ -48,8 +54,67 @@ function consumeInitialAuthParams() {
   }
 }
 
+const PAGE_ROUTES = {
+  inbox: '/inbox',
+  new: '/new',
+  'bulk-import': '/bulk-import',
+  dashboard: '/dashboard',
+  inbound: '/inbound',
+  team: '/team',
+  settings: '/settings',
+}
+
+const PAGE_META = {
+  inbox: {
+    eyebrow: 'CUSTOMER CARE',
+    title: 'Complaint inbox',
+    subtitle: 'A clear view of every customer concern in your active workspace.',
+    label: 'Inbox',
+  },
+  new: {
+    eyebrow: 'INTAKE',
+    title: 'New complaint',
+    subtitle: 'Analyze a single customer message with AI triage and policy guardrails.',
+    label: 'New complaint',
+  },
+  'bulk-import': {
+    eyebrow: 'INTAKE',
+    title: 'Bulk CSV import',
+    subtitle: 'Queue up to 100 complaints in the background with live progress polling.',
+    label: 'Bulk CSV',
+  },
+  dashboard: {
+    eyebrow: 'WORKSPACE OVERVIEW',
+    title: 'Dashboard',
+    subtitle: 'Complaint insights, resolution status, and live AI/LLM telemetry.',
+    label: 'Dashboard',
+  },
+  inbound: {
+    eyebrow: 'CONNECTIONS',
+    title: 'Inbound & webhooks',
+    subtitle: 'Public customer form link and verified Email & WhatsApp webhooks.',
+    label: 'Inbound & webhooks',
+  },
+  team: {
+    eyebrow: 'COLLABORATION',
+    title: 'Team & roles',
+    subtitle: 'Invite teammates, assign tickets, and manage owner/member permissions.',
+    label: 'Team & roles',
+  },
+  settings: {
+    eyebrow: 'WORKSPACE SETTINGS',
+    title: 'Settings',
+    subtitle: 'Keep your business profiles, refund policy, and account security up to date.',
+    label: 'Settings',
+  },
+}
+
 function pageFromPathname(pathname) {
-  if (pathname === '/dashboard') return 'dashboard'
+  if (pathname === '/new') return 'new'
+  if (pathname === '/bulk-import') return 'bulk-import'
+  if (pathname === '/dashboard' || pathname === '/analytics') return 'dashboard'
+  if (pathname === '/inbound') return 'inbound'
+  if (pathname === '/team') return 'team'
   if (pathname === '/settings') return 'settings'
   return 'inbox'
 }
@@ -69,19 +134,22 @@ function App() {
   const navigate = useNavigate()
   const publicSlug = extractPublicSlug(location.pathname)
   const isPublicRoute = Boolean(publicSlug)
+  const isAuthRoute = location.pathname === '/login' || location.pathname === '/register'
   const activePage = pageFromPathname(location.pathname)
   const setActivePage = useCallback(
     (nextPage) => {
-      const target =
-        nextPage === 'dashboard'
-          ? '/dashboard'
-          : nextPage === 'settings'
-            ? '/settings'
-            : '/inbox'
-      navigate(target)
+      navigate(PAGE_ROUTES[nextPage] || '/inbox')
     },
     [navigate],
   )
+
+  const [theme, setTheme] = useState(getInitialTheme)
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
+  const toggleTheme = useCallback(() => {
+    setTheme((current) => (current === 'dark' ? 'light' : 'dark'))
+  }, [])
 
   const [initialAuthParams] = useState(consumeInitialAuthParams)
   const [resetPasswordToken, setResetPasswordToken] = useState(initialAuthParams.resetPasswordToken)
@@ -119,13 +187,6 @@ function App() {
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const [submitMode, setSubmitMode] = useState(null)
-  const [submitBusinessId, setSubmitBusinessId] = useState(getStoredBusinessId)
-  const [newMessage, setNewMessage] = useState('')
-  const [newSource, setNewSource] = useState('email')
-  const [newContact, setNewContact] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
 
   const resetClientSessionState = useCallback((notice = '') => {
@@ -136,12 +197,9 @@ function App() {
     setSessionError(notice)
     setBusinesses([])
     setActiveBusinessId('')
-    setSubmitBusinessId('')
     setComplaints([])
     setPagination(emptyPagination)
     setPage(1)
-    setSubmitMode(null)
-    setSubmitError('')
     setSubmitSuccess('')
     setError('')
   }, [])
@@ -305,7 +363,6 @@ function App() {
           : list[0]?._id || ''
 
         setActiveBusinessId(resolvedId)
-        setSubmitBusinessId(resolvedId)
         setStoredBusinessId(resolvedId)
       } catch (requestError) {
         if (controller.signal.aborted) return
@@ -496,14 +553,12 @@ function App() {
 
   function handleSelectBusiness(nextBusinessId) {
     setActiveBusinessId(nextBusinessId)
-    setSubmitBusinessId(nextBusinessId)
     setStoredBusinessId(nextBusinessId)
     setSettingsKey((k) => k + 1)
     setComplaints([])
     setPagination(emptyPagination)
     setPage(1)
     setError('')
-    setSubmitError('')
     setSubmitSuccess('')
   }
 
@@ -516,41 +571,17 @@ function App() {
       return [business, ...current]
     })
     setActiveBusinessId(business._id)
-    setSubmitBusinessId(business._id)
     setStoredBusinessId(business._id)
     setPage(1)
   }
 
-  async function submitComplaint(event) {
-    event.preventDefault()
-    setSubmitting(true)
-    setSubmitError('')
-    setSubmitSuccess('')
-
-    try {
-      const payload = {
-        businessId: submitBusinessId.trim(),
-        message: newMessage.trim(),
-        source: newSource,
-      }
-      if (newContact.trim()) {
-        payload.customerContact = newContact.trim()
-      }
-      await api.post('/complaints', payload)
-      setNewMessage('')
-      setNewContact('')
-      setSubmitMode(null)
-      setSubmitSuccess('Complaint submitted. Its analysis and reply draft are ready.')
-      if (submitBusinessId && submitBusinessId !== activeBusinessId) {
-        handleSelectBusiness(submitBusinessId)
-      }
-      setPage(1)
-      setRefreshKey((key) => key + 1)
-    } catch (requestError) {
-      setSubmitError(getRequestErrorMessage(requestError, 'Could not submit the complaint. Please try again.'))
-    } finally {
-      setSubmitting(false)
+  function handleComplaintCreated(createdBusinessId) {
+    if (createdBusinessId && createdBusinessId !== activeBusinessId) {
+      handleSelectBusiness(createdBusinessId)
     }
+    setPage(1)
+    setRefreshKey((key) => key + 1)
+    setSubmitSuccess('Complaint submitted. Its analysis and reply draft are ready.')
   }
 
   function updateComplaintInList(updatedComplaint) {
@@ -579,7 +610,13 @@ function App() {
   }
 
   if (isPublicRoute) {
-    return <PublicComplaintPage slug={publicSlug} />
+    return (
+      <PublicComplaintPage
+        slug={publicSlug}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    )
   }
 
   if (authStatus === 'checking') {
@@ -623,6 +660,10 @@ function App() {
   }
 
   if (authStatus !== 'authenticated' || !user) {
+    const showAuthForm = isAuthRoute || Boolean(resetPasswordToken) || Boolean(sessionError)
+    if (!showAuthForm && location.pathname === '/' && !verifyNotice.text) {
+      return <LandingPage theme={theme} onToggleTheme={toggleTheme} />
+    }
     return (
       <>
         {sessionError && (
@@ -639,13 +680,19 @@ function App() {
           </div>
         )}
         <AuthPage
+          key={`${location.pathname}-${resetPasswordToken ? 'reset' : 'normal'}`}
           onAuthenticated={handleAuthenticated}
+          initialMode={location.pathname === '/register' ? 'register' : 'login'}
           initialResetToken={resetPasswordToken}
           onResetTokenConsumed={() => setResetPasswordToken('')}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
       </>
     )
   }
+
+  const pageMeta = PAGE_META[activePage] || PAGE_META.inbox
 
   const workspaceName = activeBusiness?.name || (businessesLoading ? 'Loading…' : 'No workspace')
   const userInitial = (user.name || user.email || '?').trim().charAt(0).toUpperCase() || '?'
@@ -698,8 +745,8 @@ function App() {
           )}
         </div>
 
-        <div className="nav-label">MENU</div>
         <nav className="primary-nav" aria-label="Main navigation">
+          <div className="nav-label">COMPLAINTS</div>
           <button
             className={`nav-item ${activePage === 'inbox' ? 'active' : ''}`}
             type="button"
@@ -711,6 +758,26 @@ function App() {
             <span className="nav-count">{pagination.total}</span>
           </button>
           <button
+            className={`nav-item ${activePage === 'new' ? 'active' : ''}`}
+            type="button"
+            onClick={() => setActivePage('new')}
+            aria-current={activePage === 'new' ? 'page' : undefined}
+          >
+            <Icon name="plus" />
+            <span>New complaint</span>
+          </button>
+          <button
+            className={`nav-item ${activePage === 'bulk-import' ? 'active' : ''}`}
+            type="button"
+            onClick={() => setActivePage('bulk-import')}
+            aria-current={activePage === 'bulk-import' ? 'page' : undefined}
+          >
+            <Icon name="upload" />
+            <span>Bulk CSV</span>
+          </button>
+
+          <div className="nav-label nav-group-gap">INSIGHTS</div>
+          <button
             className={`nav-item ${activePage === 'dashboard' ? 'active' : ''}`}
             type="button"
             onClick={() => setActivePage('dashboard')}
@@ -719,13 +786,33 @@ function App() {
             <Icon name="chart" />
             <span>Dashboard</span>
           </button>
+
+          <div className="nav-label nav-group-gap">WORKSPACE</div>
+          <button
+            className={`nav-item ${activePage === 'inbound' ? 'active' : ''}`}
+            type="button"
+            onClick={() => setActivePage('inbound')}
+            aria-current={activePage === 'inbound' ? 'page' : undefined}
+          >
+            <Icon name="link" />
+            <span>Inbound &amp; webhooks</span>
+          </button>
+          <button
+            className={`nav-item ${activePage === 'team' ? 'active' : ''}`}
+            type="button"
+            onClick={() => setActivePage('team')}
+            aria-current={activePage === 'team' ? 'page' : undefined}
+          >
+            <Icon name="users" />
+            <span>Team &amp; roles</span>
+          </button>
           <button
             className={`nav-item ${activePage === 'settings' ? 'active' : ''}`}
             type="button"
             onClick={() => setActivePage('settings')}
             aria-current={activePage === 'settings' ? 'page' : undefined}
           >
-            <Icon name="building" />
+            <Icon name="settings" />
             <span>Settings</span>
           </button>
         </nav>
@@ -764,9 +851,10 @@ function App() {
           <div className="breadcrumb">
             <span>{activeBusiness ? activeBusiness.name : 'Workspace'}</span>
             <span className="breadcrumb-separator">/</span>
-            <strong>{titleCase(activePage)}</strong>
+            <strong>{pageMeta.label}</strong>
           </div>
           <div className="topbar-right">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} compact />
             <span className="today-label">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
             <span className="user-avatar" title={user.email}>{userInitial}</span>
             <button
@@ -815,26 +903,22 @@ function App() {
           )}
           <div className="page-heading">
             <div>
-              <div className="eyebrow"><span className="eyebrow-line" /> {activePage === 'inbox' ? 'CUSTOMER CARE' : activePage === 'dashboard' ? 'WORKSPACE OVERVIEW' : 'WORKSPACE SETTINGS'}</div>
-              <h1>{activePage === 'inbox' ? 'Complaint inbox' : activePage === 'dashboard' ? 'Dashboard' : 'Settings'}</h1>
-              <p className="page-subtitle">
-                {activePage === 'inbox'
-                  ? 'A clear view of every customer concern in your active workspace.'
-                  : activePage === 'dashboard'
-                    ? 'A clear picture of customer concerns and how your team is responding.'
-                    : 'Keep your business profiles up to date.'}
-              </p>
+              <div className="eyebrow"><span className="eyebrow-line" /> {pageMeta.eyebrow}</div>
+              <h1>{pageMeta.title}</h1>
+              <p className="page-subtitle">{pageMeta.subtitle}</p>
             </div>
             {activePage === 'inbox' && (
-              <button
-                className="refresh-button"
-                type="button"
-                onClick={() => setRefreshKey((key) => key + 1)}
-                disabled={loading || businessesLoading}
-              >
-                <Icon name="refresh" size={16} />
-                <span>Refresh</span>
-              </button>
+              <div className="page-heading-actions">
+                <button
+                  className="refresh-button"
+                  type="button"
+                  onClick={() => setRefreshKey((key) => key + 1)}
+                  disabled={loading || businessesLoading}
+                >
+                  <Icon name="refresh" size={16} />
+                  <span>Refresh</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -855,6 +939,37 @@ function App() {
                 onOpenSettings={() => setActivePage('settings')}
               />
             </Suspense>
+          ) : activePage === 'new' ? (
+            <NewComplaintPage
+              businesses={businesses}
+              activeBusinessId={activeBusinessId}
+              onComplaintCreated={handleComplaintCreated}
+              onOpenSettings={() => setActivePage('settings')}
+              onOpenInbox={() => setActivePage('inbox')}
+            />
+          ) : activePage === 'bulk-import' ? (
+            <BulkImportPage
+              activeBusinessId={activeBusinessId}
+              activeBusinessName={activeBusiness?.name || ''}
+              onUploadComplete={() => {
+                setPage(1)
+                setRefreshKey((key) => key + 1)
+              }}
+              onOpenSettings={() => setActivePage('settings')}
+            />
+          ) : activePage === 'inbound' ? (
+            <InboundPage
+              activeBusinessId={activeBusinessId}
+              activeBusinessName={activeBusiness?.name || ''}
+              onOpenSettings={() => setActivePage('settings')}
+            />
+          ) : activePage === 'team' ? (
+            <TeamPage
+              activeBusinessId={activeBusinessId}
+              activeBusinessName={activeBusiness?.name || ''}
+              onOpenSettings={() => setActivePage('settings')}
+              onTeamChanged={() => setRefreshKey((key) => key + 1)}
+            />
           ) : activePage === 'settings' ? (
             <SettingsPage
               key={settingsKey}
@@ -874,7 +989,7 @@ function App() {
                     <strong>Have customer complaints to triage?</strong>
                     <span>
                       {businesses.length > 0
-                        ? 'Submit a single complaint or upload a CSV batch for AI analysis.'
+                        ? 'Submit a complaint, upload a CSV batch, or share your public intake link.'
                         : 'Create a business profile in Settings before submitting complaints.'}
                     </span>
                   </div>
@@ -883,28 +998,23 @@ function App() {
                       <button
                         type="button"
                         className="secondary-button"
-                        onClick={() => {
-                          setSubmitMode((mode) => (mode === 'bulk' ? null : 'bulk'))
-                          setSubmitError('')
-                          setSubmitSuccess('')
-                        }}
-                        aria-expanded={submitMode === 'bulk'}
-                        aria-controls="complaint-bulk-form"
+                        onClick={() => setActivePage('inbound')}
                       >
-                        {submitMode === 'bulk' ? 'Close CSV upload' : 'Bulk CSV'}
+                        Public link
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setActivePage('bulk-import')}
+                      >
+                        Bulk CSV
                       </button>
                       <button
                         type="button"
                         className="submit-button"
-                        onClick={() => {
-                          setSubmitMode((mode) => (mode === 'single' ? null : 'single'))
-                          setSubmitError('')
-                          setSubmitSuccess('')
-                        }}
-                        aria-expanded={submitMode === 'single'}
-                        aria-controls="complaint-submit-form"
+                        onClick={() => setActivePage('new')}
                       >
-                        {submitMode === 'single' ? 'Close form' : 'New complaint'}
+                        New complaint
                       </button>
                     </div>
                   ) : (
@@ -918,90 +1028,6 @@ function App() {
                   )}
                 </div>
                 {submitSuccess && <p className="success-message submit-feedback" role="status">{submitSuccess}</p>}
-                {submitMode === 'bulk' && businesses.length > 0 && activeBusinessId && (
-                  <BulkCsvForm
-                    activeBusinessId={activeBusinessId}
-                    activeBusinessName={activeBusiness?.name || ''}
-                    onUploadComplete={() => {
-                      setPage(1)
-                      setRefreshKey((key) => key + 1)
-                    }}
-                  />
-                )}
-                {submitMode === 'single' && businesses.length > 0 && (
-                  <form id="complaint-submit-form" className="submit-form" onSubmit={submitComplaint}>
-                    <div className="form-field">
-                      <label htmlFor="business-id">Business</label>
-                      <select
-                        id="business-id"
-                        value={submitBusinessId}
-                        onChange={(event) => setSubmitBusinessId(event.target.value)}
-                        required
-                      >
-                        {businesses.map((business) => (
-                          <option key={business._id} value={business._id}>
-                            {business.name}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="field-hint">Only businesses owned by your account can be selected.</span>
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="complaint-source">Source</label>
-                      <select
-                        id="complaint-source"
-                        value={newSource}
-                        onChange={(event) => setNewSource(event.target.value)}
-                      >
-                        <option value="email">Email</option>
-                        <option value="whatsapp">WhatsApp</option>
-                        <option value="other">Other</option>
-                      </select>
-                    </div>
-                    <div className="form-field form-field-wide">
-                      <label htmlFor="complaint-contact">
-                        Customer email or WhatsApp <span className="optional-label">OPTIONAL</span>
-                      </label>
-                      <input
-                        id="complaint-contact"
-                        type="text"
-                        value={newContact}
-                        onChange={(event) => setNewContact(event.target.value)}
-                        placeholder={
-                          newSource === 'whatsapp'
-                            ? 'e.g. +91 98765 43210 (include country code)'
-                            : newSource === 'email'
-                              ? 'e.g. customer@example.com'
-                              : 'e.g. customer@example.com or +91 98765 43210'
-                        }
-                        maxLength={254}
-                      />
-                      <span className="field-hint">
-                        Used to pre-fill one-click Email and WhatsApp reply links.
-                      </span>
-                    </div>
-                    <div className="form-field form-field-wide">
-                      <label htmlFor="complaint-message">Customer message</label>
-                      <textarea
-                        id="complaint-message"
-                        value={newMessage}
-                        onChange={(event) => setNewMessage(event.target.value)}
-                        placeholder="Paste the customer’s complaint here…"
-                        maxLength={5000}
-                        rows={4}
-                        required
-                      />
-                      <span className="field-hint">{newMessage.length}/5000 characters</span>
-                    </div>
-                    {submitError && <p className="form-error form-field-wide" role="alert">{submitError}</p>}
-                    <div className="submit-form-actions form-field-wide">
-                      <span className="field-hint">The generated reply is a draft for your review.</span>
-                      <button type="submit" className="submit-button" disabled={submitting || !newMessage.trim() || !submitBusinessId.trim()}>
-                        {submitting ? 'Analyzing…' : 'Analyze complaint'}
-                      </button>
-                    </div>
-                  </form>
-                )}
               </div>
 
               <section className="inbox-panel" aria-label="Complaint list">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, getRequestErrorMessage, isBusiness, setStoredBusinessId } from '../api'
 import { Icon } from './Icon'
 
@@ -14,19 +15,6 @@ export function SettingsPage({
   const initialBusiness = businesses.find((item) => item._id === activeBusinessId) || null
   const [loggingOutAll, setLoggingOutAll] = useState(false)
   const [securityError, setSecurityError] = useState('')
-  const [inbound, setInbound] = useState(null)
-  const [inboundLoading, setInboundLoading] = useState(false)
-  const [inboundError, setInboundError] = useState('')
-  const [showSecret, setShowSecret] = useState(false)
-  const [rotatingSecret, setRotatingSecret] = useState(false)
-  const [togglingForm, setTogglingForm] = useState(false)
-  const [copiedKey, setCopiedKey] = useState('')
-  const [team, setTeam] = useState({ role: 'owner', members: [], invites: [] })
-  const [teamError, setTeamError] = useState('')
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState('member')
-  const [inviting, setInviting] = useState(false)
-  const [lastInviteUrl, setLastInviteUrl] = useState('')
   const [businessId, setBusinessId] = useState(activeBusinessId)
   const [loadedBusinessId, setLoadedBusinessId] = useState(initialBusiness ? activeBusinessId : '')
   const [creatingNew, setCreatingNew] = useState(false)
@@ -156,170 +144,6 @@ export function SettingsPage({
 
   const hasLoadedProfile = Boolean(loadedBusinessId && loadedBusinessId === businessId.trim())
 
-  useEffect(() => {
-    if (!loadedBusinessId || creatingNew) {
-      return undefined
-    }
-    const controller = new AbortController()
-
-    async function loadInboundConfig() {
-      setInboundLoading(true)
-      setInboundError('')
-      try {
-        const response = await api.get(
-          `/businesses/${encodeURIComponent(loadedBusinessId)}/inbound-config`,
-          { signal: controller.signal },
-        )
-        setInbound(response.data?.inbound || null)
-      } catch (requestError) {
-        if (controller.signal.aborted) return
-        setInboundError(
-          getRequestErrorMessage(requestError, 'Could not load inbound links and webhooks.'),
-        )
-      } finally {
-        if (!controller.signal.aborted) setInboundLoading(false)
-      }
-    }
-
-    loadInboundConfig()
-    return () => controller.abort()
-  }, [loadedBusinessId, creatingNew])
-
-  useEffect(() => {
-    if (!loadedBusinessId || creatingNew) {
-      return undefined
-    }
-    const controller = new AbortController()
-
-    async function loadTeam() {
-      try {
-        const response = await api.get(
-          `/businesses/${encodeURIComponent(loadedBusinessId)}/team`,
-          { signal: controller.signal },
-        )
-        setTeam({
-          role: response.data?.role || 'owner',
-          members: Array.isArray(response.data?.members) ? response.data.members : [],
-          invites: Array.isArray(response.data?.invites) ? response.data.invites : [],
-        })
-      } catch {
-        // Non-fatal.
-      }
-    }
-
-    loadTeam()
-    return () => controller.abort()
-  }, [loadedBusinessId, creatingNew])
-
-  async function handleSendInvite(event) {
-    event.preventDefault()
-    if (!loadedBusinessId || !inviteEmail.trim()) return
-    setInviting(true)
-    setTeamError('')
-    setLastInviteUrl('')
-    try {
-      const response = await api.post(
-        `/businesses/${encodeURIComponent(loadedBusinessId)}/invites`,
-        { email: inviteEmail.trim(), role: inviteRole },
-      )
-      if (response.data?.invite) {
-        setTeam((current) => ({
-          ...current,
-          invites: [response.data.invite, ...current.invites],
-        }))
-      }
-      if (response.data?.inviteUrl) {
-        setLastInviteUrl(response.data.inviteUrl)
-      }
-      setInviteEmail('')
-    } catch (requestError) {
-      setTeamError(getRequestErrorMessage(requestError, 'Could not send invite.'))
-    } finally {
-      setInviting(false)
-    }
-  }
-
-  async function handleRevokeInvite(inviteId) {
-    setTeamError('')
-    try {
-      await api.delete(
-        `/businesses/${encodeURIComponent(loadedBusinessId)}/invites/${encodeURIComponent(inviteId)}`,
-      )
-      setTeam((current) => ({
-        ...current,
-        invites: current.invites.filter((item) => item.id !== inviteId),
-      }))
-    } catch (requestError) {
-      setTeamError(getRequestErrorMessage(requestError, 'Could not revoke invite.'))
-    }
-  }
-
-  async function handleRemoveMember(memberUserId) {
-    setTeamError('')
-    try {
-      await api.delete(
-        `/businesses/${encodeURIComponent(loadedBusinessId)}/members/${encodeURIComponent(memberUserId)}`,
-      )
-      setTeam((current) => ({
-        ...current,
-        members: current.members.filter((item) => item.id !== memberUserId),
-      }))
-    } catch (requestError) {
-      setTeamError(getRequestErrorMessage(requestError, 'Could not remove member.'))
-    }
-  }
-
-  async function copyValue(key, value) {
-    if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopiedKey(key)
-      window.setTimeout(() => setCopiedKey(''), 1800)
-    } catch {
-      setInboundError('Could not copy to clipboard.')
-    }
-  }
-
-  async function handleTogglePublicForm() {
-    if (!loadedBusinessId || !inbound) return
-    setTogglingForm(true)
-    setInboundError('')
-    try {
-      const nextEnabled = !inbound.publicFormEnabled
-      await api.patch(`/businesses/${encodeURIComponent(loadedBusinessId)}`, {
-        publicFormEnabled: nextEnabled,
-      })
-      setInbound((current) =>
-        current ? { ...current, publicFormEnabled: nextEnabled } : current,
-      )
-    } catch (requestError) {
-      setInboundError(
-        getRequestErrorMessage(requestError, 'Could not update public form setting.'),
-      )
-    } finally {
-      setTogglingForm(false)
-    }
-  }
-
-  async function handleRotateSecret() {
-    if (!loadedBusinessId) return
-    setRotatingSecret(true)
-    setInboundError('')
-    try {
-      const response = await api.post(
-        `/businesses/${encodeURIComponent(loadedBusinessId)}/rotate-webhook-secret`,
-      )
-      setInbound(response.data?.inbound || null)
-      setShowSecret(true)
-    } catch (requestError) {
-      setInboundError(
-        getRequestErrorMessage(requestError, 'Could not rotate webhook secret.'),
-      )
-    } finally {
-      setRotatingSecret(false)
-    }
-  }
-
   return (
     <div className="settings-content">
       <section className="settings-card">
@@ -327,7 +151,7 @@ export function SettingsPage({
           <div className="settings-icon"><Icon name="building" size={19} /></div>
           <div>
             <h2>Business profile</h2>
-            <p>Manage the business profiles owned by your account.</p>
+            <p>Manage the business profiles and AI refund policy for your account.</p>
           </div>
         </div>
 
@@ -445,220 +269,21 @@ export function SettingsPage({
         </form>
 
         {hasLoadedProfile && (
-          <div className="settings-inbound-section">
-            <div className="settings-inbound-header">
+          <div className="settings-quick-links">
+            <Link to="/inbound" className="quick-link-card">
+              <Icon name="link" size={17} />
               <div>
-                <h3>Inbound complaint intake</h3>
-                <p>Share your public form link or connect email &amp; WhatsApp webhooks.</p>
+                <strong>Inbound &amp; webhooks</strong>
+                <span>Public form link, Email &amp; WhatsApp webhooks</span>
               </div>
-              {inbound && (
-                <button
-                  type="button"
-                  className={`secondary-button ${inbound.publicFormEnabled ? 'inbound-toggle-on' : ''}`}
-                  onClick={handleTogglePublicForm}
-                  disabled={togglingForm}
-                >
-                  {togglingForm
-                    ? 'Saving…'
-                    : inbound.publicFormEnabled
-                      ? 'Public form: ON'
-                      : 'Public form: OFF'}
-                </button>
-              )}
-            </div>
-
-            {inboundLoading && (
-              <p className="field-hint" role="status">Loading intake links…</p>
-            )}
-            {inboundError && (
-              <p className="form-error" role="alert">{inboundError}</p>
-            )}
-
-            {inbound && !inboundLoading && (
-              <div className="inbound-fields">
-                <div className="inbound-row">
-                  <label>Public complaint form URL</label>
-                  <div className="inbound-copy-group">
-                    <code>{inbound.publicFormUrl}</code>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => copyValue('form', inbound.publicFormUrl)}
-                    >
-                      {copiedKey === 'form' ? 'Copied' : 'Copy'}
-                    </button>
-                    <a
-                      className="secondary-button"
-                      href={inbound.publicFormUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Open
-                    </a>
-                  </div>
-                </div>
-
-                <div className="inbound-row">
-                  <label>Email forwarding webhook (POST)</label>
-                  <div className="inbound-copy-group">
-                    <code>{inbound.emailWebhookUrl}</code>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => copyValue('email', inbound.emailWebhookUrl)}
-                    >
-                      {copiedKey === 'email' ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <span className="field-hint">
-                    Send header <code>X-Webhook-Secret</code> with the secret below.
-                  </span>
-                </div>
-
-                <div className="inbound-row">
-                  <label>WhatsApp Business webhook (GET verify / POST events)</label>
-                  <div className="inbound-copy-group">
-                    <code>{inbound.whatsappWebhookUrl}</code>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => copyValue('wa', inbound.whatsappWebhookUrl)}
-                    >
-                      {copiedKey === 'wa' ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <span className="field-hint">
-                    Use the secret below as the Meta verify token (or set <code>WHATSAPP_APP_SECRET</code> for HMAC signatures).
-                  </span>
-                </div>
-
-                <div className="inbound-row">
-                  <label>Webhook secret / verify token</label>
-                  <div className="inbound-copy-group">
-                    <code>
-                      {showSecret
-                        ? inbound.webhookSecret
-                        : '••••••••••••••••••••••••'}
-                    </code>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => setShowSecret((v) => !v)}
-                    >
-                      {showSecret ? 'Hide' : 'Show'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => copyValue('secret', inbound.webhookSecret)}
-                    >
-                      {copiedKey === 'secret' ? 'Copied' : 'Copy'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={handleRotateSecret}
-                      disabled={rotatingSecret}
-                    >
-                      {rotatingSecret ? 'Rotating…' : 'Rotate'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {hasLoadedProfile && (
-          <div className="settings-inbound-section">
-            <div className="settings-inbound-header">
+            </Link>
+            <Link to="/team" className="quick-link-card">
+              <Icon name="users" size={17} />
               <div>
-                <h3>Team &amp; RBAC</h3>
-                <p>Invite teammates, assign complaints, and manage workspace roles.</p>
+                <strong>Team &amp; roles</strong>
+                <span>Invite teammates and manage RBAC permissions</span>
               </div>
-            </div>
-
-            {team.members.length > 0 && (
-              <ul className="team-list">
-                {team.members.map((member) => (
-                  <li key={member.id} className="team-row">
-                    <div>
-                      <strong>{member.name}</strong>
-                      <span>{member.email}</span>
-                    </div>
-                    <div className="team-row-actions">
-                      <span className="badge status-badge">
-                        {member.role}
-                      </span>
-                      {team.role === 'owner' && !member.isPrimaryOwner && (
-                        <button
-                          type="button"
-                          className="delete-button"
-                          onClick={() => handleRemoveMember(member.id)}
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {team.role === 'owner' && (
-              <form className="team-invite-form" onSubmit={handleSendInvite}>
-                <input
-                  type="email"
-                  value={inviteEmail}
-                  onChange={(event) => setInviteEmail(event.target.value)}
-                  placeholder="teammate@company.com"
-                  required
-                  disabled={inviting}
-                />
-                <select
-                  value={inviteRole}
-                  onChange={(event) => setInviteRole(event.target.value)}
-                  disabled={inviting}
-                >
-                  <option value="member">Member</option>
-                  <option value="owner">Owner</option>
-                </select>
-                <button
-                  type="submit"
-                  className="submit-button"
-                  disabled={inviting || !inviteEmail.trim()}
-                >
-                  {inviting ? 'Inviting…' : 'Send invite'}
-                </button>
-              </form>
-            )}
-
-            {lastInviteUrl && (
-              <p className="field-hint">
-                Dev invite link: <code>{lastInviteUrl}</code>
-              </p>
-            )}
-            {teamError && <p className="form-error" role="alert">{teamError}</p>}
-
-            {team.invites.length > 0 && (
-              <ul className="team-list">
-                {team.invites.map((invite) => (
-                  <li key={invite.id} className="team-row">
-                    <div>
-                      <strong>{invite.email}</strong>
-                      <span>Pending invite · {invite.role}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => handleRevokeInvite(invite.id)}
-                    >
-                      Revoke
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            </Link>
           </div>
         )}
       </section>

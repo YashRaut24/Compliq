@@ -1,10 +1,30 @@
 import { expect, test } from '@playwright/test'
 
-test('core complaint triage flow with HttpOnly cookies, WhatsApp/Email links, and dashboard', async ({ page }) => {
+test('landing page, dark/light toggle, dedicated feature pages, and core complaint flow', async ({ page }) => {
   await page.goto('/')
 
-  // 1. Register a new account
-  await page.getByRole('tab', { name: 'Create account' }).click()
+  // 1. Unique landing page renders for signed-out visitors
+  await expect(
+    page.getByRole('heading', { name: /Every customer complaint/ }),
+  ).toBeVisible()
+
+  // Dark / Light mode toggle works and persists across reload
+  await page.getByRole('button', { name: /Switch to (dark|light) mode/ }).click()
+  const toggledTheme = await page.evaluate(() =>
+    document.documentElement.getAttribute('data-theme'),
+  )
+  await page.reload()
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme')))
+    .toBe(toggledTheme)
+
+  // Interactive demo tabs work on landing page
+  await page.getByRole('tab', { name: 'Late delivery' }).click()
+  await expect(page.getByText(/catering order was supposed to arrive/i)).toBeVisible()
+
+  // 2. Navigate to /register and create an account
+  await page.getByRole('link', { name: /Get started/ }).click()
+  await expect(page).toHaveURL(/\/register$/)
   await page.getByLabel('Full name').fill('Maya Patel')
   await page.getByLabel('Work email').fill(`maya.${Date.now()}@example.com`)
   await page.getByLabel('Password').fill('strongpassword123')
@@ -17,8 +37,9 @@ test('core complaint triage flow with HttpOnly cookies, WhatsApp/Email links, an
   const storedToken = await page.evaluate(() => window.localStorage.getItem('compliq.authToken'))
   expect(storedToken).toBeNull()
 
-  // 2. Create a business profile in Settings
+  // 3. Create a business profile on /settings
   await page.getByRole('button', { name: 'Create business', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings$/)
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await page.getByLabel('Business name').fill('Northside Bakery')
   await page.getByLabel(/Industry/).fill('Retail')
@@ -26,38 +47,56 @@ test('core complaint triage flow with HttpOnly cookies, WhatsApp/Email links, an
   await page.getByRole('button', { name: 'Create profile' }).click()
   await expect(page.getByText('Business profile saved.')).toBeVisible()
 
-  // 3. Reload page to verify HttpOnly cookie session AND /settings URL route persist
+  // Reload stays on /settings with HttpOnly cookie session active
   await page.reload()
   await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await expect(page.getByLabel('Active business workspace')).toContainText('Northside Bakery')
-  await page.getByRole('button', { name: /Inbox/ }).click()
-  await expect(page).toHaveURL(/\/inbox$/)
-  await expect(page.getByRole('heading', { name: 'Complaint inbox' })).toBeVisible()
 
-  // 4. Submit a new complaint with WhatsApp customer contact
+  // 4. Verify dedicated pages: Inbound & webhooks, Team & roles, Bulk CSV
+  await page.getByRole('button', { name: 'Inbound & webhooks' }).click()
+  await expect(page).toHaveURL(/\/inbound$/)
+  await expect(page.getByRole('heading', { name: 'Inbound & webhooks' })).toBeVisible()
+  await expect(page.getByText('Public complaint form URL')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Team & roles' }).click()
+  await expect(page).toHaveURL(/\/team$/)
+  await expect(page.getByRole('heading', { name: 'Team & roles', level: 1 })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Bulk CSV' }).click()
+  await expect(page).toHaveURL(/\/bulk-import$/)
+  await expect(page.getByRole('heading', { name: 'Bulk CSV import', level: 1 })).toBeVisible()
+
+  // 5. Submit a new complaint on dedicated /new page
   await page.getByRole('button', { name: 'New complaint' }).click()
+  await expect(page).toHaveURL(/\/new$/)
   await page.getByLabel('Source').selectOption('whatsapp')
   await page.getByLabel(/Customer email or WhatsApp/).fill('+91 98765 43210')
   await page.getByLabel('Customer message').fill('I was charged twice for my cake order, please refund.')
   await page.getByRole('button', { name: 'Analyze complaint' }).click()
-
   await expect(page.getByText('Complaint submitted. Its analysis and reply draft are ready.')).toBeVisible()
+
+  // Navigate to Inbox via button on success banner
+  await page.getByRole('button', { name: /View in Inbox/ }).click()
+  await expect(page).toHaveURL(/\/inbox$/)
   await expect(page.getByText('I was charged twice for my cake order, please refund.')).toBeVisible()
 
-  // Check pre-filled Email & WhatsApp links
-  const waLink = page.getByRole('link', { name: 'WhatsApp' })
-  await expect(waLink).toHaveAttribute('href', /^https:\/\/wa\.me\/919876543210\?text=/)
-  const emailLink = page.getByRole('link', { name: 'Email' })
-  await expect(emailLink).toHaveAttribute('href', /^mailto:\?subject=/)
+  // Check pre-filled WhatsApp & Email links
+  await expect(page.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+    'href',
+    /^https:\/\/wa\.me\/919876543210\?text=/,
+  )
+  await expect(page.getByRole('link', { name: 'Email' })).toHaveAttribute(
+    'href',
+    /^mailto:\?subject=/,
+  )
 
-  // 5. Approve reply and mark sent & resolve
+  // Approve & Mark sent & resolve
   await page.getByRole('button', { name: 'Approve' }).click()
   await expect(page.getByText('Reply approved and ready to send.')).toBeVisible()
   await page.getByRole('button', { name: 'Mark sent & resolve' }).click()
   await expect(page.getByText(/Marked as sent via Whatsapp and resolved/)).toBeVisible()
 
-  // 6. Verify Dashboard URL routing, refresh persistence, and charts
+  // 6. Verify /dashboard routing, reload persistence, and Back navigation
   await page.getByRole('button', { name: 'Dashboard' }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
@@ -65,13 +104,10 @@ test('core complaint triage flow with HttpOnly cookies, WhatsApp/Email links, an
 
   await page.reload()
   await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
-
   await page.goBack()
   await expect(page).toHaveURL(/\/inbox$/)
-  await expect(page.getByRole('heading', { name: 'Complaint inbox' })).toBeVisible()
 
-  // 7. Sign out clears session and returns to login screen
+  // 7. Sign out returns cleanly to the auth page
   await page.getByRole('button', { name: 'Sign out' }).first().click()
   await expect(page.getByRole('heading', { name: 'Sign in to Compliq' })).toBeVisible()
 })

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { API_BASE_URL, getRequestErrorMessage } from './api'
+import { ThemeToggle } from './components/ThemeToggle'
 
 const publicApi = axios.create({ baseURL: API_BASE_URL })
 
-export function PublicComplaintPage({ slug }) {
+export function PublicComplaintPage({ slug, theme = 'light', onToggleTheme }) {
   const [business, setBusiness] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -146,6 +147,11 @@ export function PublicComplaintPage({ slug }) {
 
   return (
     <div className="auth-shell public-form-shell">
+      {onToggleTheme && (
+        <div className="auth-theme-corner">
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} compact />
+        </div>
+      )}
       <div className="auth-card public-form-card">
         <div className="auth-brand">
           <span className="brand-mark">C</span>

@@ -25,6 +25,7 @@ import { Icon } from './Icon'
 
 export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSettings }) {
   const [stats, setStats] = useState(null)
+  const [llmStats, setLlmStats] = useState(null)
   const [loading, setLoading] = useState(() => Boolean(activeBusinessId))
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -38,14 +39,25 @@ export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSett
       setLoading(true)
       setError('')
       try {
-        const response = await api.get('/stats', {
-          params: { businessId: activeBusinessId },
-          signal: controller.signal,
-        })
-        if (!isDashboardStats(response.data)) {
+        const [statsRes, llmRes] = await Promise.all([
+          api.get('/stats', {
+            params: { businessId: activeBusinessId },
+            signal: controller.signal,
+          }),
+          api
+            .get('/stats/llm', {
+              params: { businessId: activeBusinessId, days: 30 },
+              signal: controller.signal,
+            })
+            .catch(() => null),
+        ])
+        if (!isDashboardStats(statsRes.data)) {
           throw new Error('The server returned invalid dashboard statistics.')
         }
-        setStats(response.data)
+        setStats(statsRes.data)
+        if (llmRes?.data && Number.isInteger(llmRes.data.totalCalls)) {
+          setLlmStats(llmRes.data)
+        }
       } catch (requestError) {
         if (controller.signal.aborted) return
         setError(getRequestErrorMessage(
@@ -143,6 +155,33 @@ export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSett
               <span className="stat-footnote">Marked as resolved</span>
             </article>
           </div>
+
+          {llmStats && !loading && (
+            <section className="llm-telemetry-strip" aria-label="AI usage telemetry">
+              <div className="llm-telemetry-head">
+                <span className="stat-label">AI &amp; LLM TELEMETRY · LAST 30 DAYS</span>
+                <span className="stat-footnote">Groq token, latency &amp; estimated cost tracking</span>
+              </div>
+              <div className="llm-telemetry-metrics">
+                <div>
+                  <strong>{llmStats.totalCalls}</strong>
+                  <span>AI calls ({llmStats.errorCalls} err)</span>
+                </div>
+                <div>
+                  <strong>{llmStats.totalTokens.toLocaleString()}</strong>
+                  <span>Total tokens</span>
+                </div>
+                <div>
+                  <strong>{llmStats.avgLatencyMs ? `${Math.round(llmStats.avgLatencyMs)} ms` : '—'}</strong>
+                  <span>Avg latency</span>
+                </div>
+                <div>
+                  <strong>${Number(llmStats.estimatedCostUsd || 0).toFixed(4)}</strong>
+                  <span>Est. cost (USD)</span>
+                </div>
+              </div>
+            </section>
+          )}
 
           {loading ? (
             <div className="feedback-state dashboard-loading" role="status">
