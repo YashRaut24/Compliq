@@ -662,15 +662,15 @@ function App() {
   if (authStatus !== 'authenticated' || !user) {
     const showAuthForm = isAuthRoute || Boolean(resetPasswordToken)
     const publicLandingPage =
-      location.pathname === '/home' || location.pathname === '/index'
+      location.pathname === '/' ||
+      location.pathname === '/home' ||
+      location.pathname === '/index'
         ? 'home'
         : location.pathname === '/process'
           ? 'process'
-          : location.pathname === '/guardrails'
-            ? 'guardrails'
-            : location.pathname === '/'
-              ? 'hero'
-              : null
+          : location.pathname === '/safety' || location.pathname === '/guardrails'
+            ? 'safety'
+            : null
 
     if (!showAuthForm && publicLandingPage && !verifyNotice.text) {
       return (

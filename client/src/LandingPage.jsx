@@ -1,65 +1,7 @@
-import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Icon } from './components/Icon'
 import { ThemeToggle } from './components/ThemeToggle'
 import './LandingPage.css'
-
-const DEMO_CASES = [
-  {
-    id: 'refund',
-    ticket: '#48A21C',
-    label: 'Duplicate charge',
-    source: 'EMAIL',
-    contact: 'maya@northside.co',
-    message:
-      'I was billed twice for my monthly subscription yesterday. Please reverse the duplicate charge right away.',
-    category: 'REFUND',
-    categoryClass: 'refund',
-    priority: 'HIGH',
-    priorityClass: 'high',
-    sentiment: 'NEGATIVE',
-    guardrail: 'PASS — no unauthorized refund promise',
-    draft:
-      'Thank you for flagging the duplicate charge. Our billing team has received your request and will review it promptly before confirming next steps.',
-    action: 'Send via Email',
-  },
-  {
-    id: 'delay',
-    ticket: '#91F04D',
-    label: 'Late catering',
-    source: 'WHATSAPP',
-    contact: '+91 98765 43210',
-    message:
-      'Our catering order was due an hour ago and guests are seated. Can someone check with the courier immediately?',
-    category: 'DELAY',
-    categoryClass: 'delay',
-    priority: 'URGENT',
-    priorityClass: 'urgent',
-    sentiment: 'NEGATIVE',
-    guardrail: 'ESCALATED — SLA priority alert',
-    draft:
-      'We are sorry your catering order is running late while guests are waiting. This has been marked urgent and our team is contacting the courier now.',
-    action: 'Send via WhatsApp',
-  },
-  {
-    id: 'abuse',
-    ticket: '#27C83E',
-    label: 'Staff conduct',
-    source: 'PUBLIC FORM',
-    contact: 'alex.r@example.com',
-    message:
-      'The clerk at checkout shouted at me in front of other shoppers when I asked for a receipt.',
-    category: 'ABUSE',
-    categoryClass: 'abuse',
-    priority: 'HIGH',
-    priorityClass: 'high',
-    sentiment: 'NEGATIVE',
-    guardrail: 'SENSITIVE — manager review required',
-    draft:
-      'We are sincerely sorry about what happened at checkout. We take staff conduct seriously and management will review this report directly.',
-    action: 'Assign manager',
-  },
-]
 
 const LEDGER_FEATURES = [
   {
@@ -168,7 +110,7 @@ function PublicHeader({ theme, onToggleTheme }) {
   const navItems = [
     { to: '/home', label: 'Home' },
     { to: '/process', label: 'Process' },
-    { to: '/guardrails', label: 'Guardrails' },
+    { to: '/safety', label: 'Safety' },
   ]
 
   return (
@@ -185,12 +127,16 @@ function PublicHeader({ theme, onToggleTheme }) {
               key={item.to}
               to={item.to}
               className={
-                pathname === item.to || (item.to === '/home' && pathname === '/index')
+                pathname === item.to ||
+                (item.to === '/home' && (pathname === '/' || pathname === '/index')) ||
+                (item.to === '/safety' && pathname === '/guardrails')
                   ? 'active'
                   : ''
               }
               aria-current={
-                pathname === item.to || (item.to === '/home' && pathname === '/index')
+                pathname === item.to ||
+                (item.to === '/home' && (pathname === '/' || pathname === '/index')) ||
+                (item.to === '/safety' && pathname === '/guardrails')
                   ? 'page'
                   : undefined
               }
@@ -221,128 +167,6 @@ function PublicFooter() {
         <span className="lp-footer-note">COMPLAINT OPERATIONS · BUILT FOR REAL TEAMS</span>
       </div>
     </footer>
-  )
-}
-
-function HeroPage() {
-  const [selectedDemoId, setSelectedDemoId] = useState(DEMO_CASES[0].id)
-  const demo = DEMO_CASES.find((item) => item.id === selectedDemoId) || DEMO_CASES[0]
-
-  return (
-    <>
-      <section className="lp-hero lp-hero-full">
-        <div className="lp-hero-left">
-          <div className="lp-kicker">
-            <span className="lp-kicker-line" />
-            <span>COMPLIQ / COMPLAINT OPERATIONS</span>
-          </div>
-          <h1 className="lp-headline">
-            Every customer complaint, <em>triaged safely</em> before you hit send.
-          </h1>
-          <p className="lp-lead">
-            A sharp operations desk for small teams. Collect issues from email, WhatsApp, CSV exports, and your public form—get policy-checked reply drafts, delivery tracking, and an auditable team record in one place.
-          </p>
-          <div className="lp-cta-row">
-            <Link to="/register" className="lp-solid-btn lp-btn-lg">
-              Get started
-              <Icon name="arrowRight" size={15} />
-            </Link>
-            <Link to="/login" className="lp-outline-btn lp-btn-lg">
-              Sign in to workspace
-            </Link>
-          </div>
-          <dl className="lp-spec-strip">
-            <div>
-              <dt>AUTH</dt>
-              <dd>HttpOnly rotating cookies</dd>
-            </div>
-            <div>
-              <dt>BULK QUEUE</dt>
-              <dd>100 rows / async job</dd>
-            </div>
-            <div>
-              <dt>CHANNELS</dt>
-              <dd>Email · WhatsApp · Form</dd>
-            </div>
-          </dl>
-        </div>
-
-        <div className="lp-hero-right" aria-label="Interactive triage desk preview">
-          <div className="lp-desk-head">
-            <span className="lp-mono-label">LIVE TRIAGE PREVIEW</span>
-            <span className="lp-mono-id">{demo.ticket}</span>
-          </div>
-
-          <div className="lp-desk-tabs" role="tablist" aria-label="Sample complaints">
-            {DEMO_CASES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={item.id === demo.id}
-                className={`lp-desk-tab ${item.id === demo.id ? 'active' : ''}`}
-                onClick={() => setSelectedDemoId(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="lp-desk-body">
-            <div className="lp-desk-meta-row">
-              <span className={`lp-tag lp-cat-${demo.categoryClass}`}>{demo.category}</span>
-              <span className={`lp-tag lp-pri-${demo.priorityClass}`}>{demo.priority}</span>
-              <span className="lp-tag lp-tag-neutral">{demo.sentiment}</span>
-              <span className="lp-desk-source">{demo.source}</span>
-            </div>
-
-            <blockquote className="lp-desk-quote">
-              &ldquo;{demo.message}&rdquo;
-            </blockquote>
-
-            <div className="lp-desk-contact">
-              <span>FROM</span>
-              <code>{demo.contact}</code>
-            </div>
-
-            <div className="lp-desk-guardrail">
-              <Icon name="shield" size={14} />
-              <span>{demo.guardrail}</span>
-            </div>
-
-            <div className="lp-desk-draft">
-              <div className="lp-desk-draft-head">
-                <span>DRAFT REPLY</span>
-                <span>POLICY OK</span>
-              </div>
-              <p>{demo.draft}</p>
-              <div className="lp-desk-actions">
-                <span className="lp-desk-btn-ghost">{demo.action}</span>
-                <span className="lp-desk-btn-solid">Approve draft</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="lp-route-strip" aria-label="Explore Compliq">
-        <Link to="/home" className="lp-route-tile">
-          <span className="lp-mono-label">01 / HOME</span>
-          <strong>Explore all six modules</strong>
-          <span className="lp-route-arrow">View Home →</span>
-        </Link>
-        <Link to="/process" className="lp-route-tile">
-          <span className="lp-mono-label">02 / PROCESS</span>
-          <strong>See the 3-step operating loop</strong>
-          <span className="lp-route-arrow">View Process →</span>
-        </Link>
-        <Link to="/guardrails" className="lp-route-tile">
-          <span className="lp-mono-label">03 / GUARDRAILS</span>
-          <strong>Refund safety &amp; security architecture</strong>
-          <span className="lp-route-arrow">View Guardrails →</span>
-        </Link>
-      </section>
-    </>
   )
 }
 
@@ -402,8 +226,8 @@ function ProcessPage() {
             <p className="lp-sub-lead">
               From raw inbound complaints to policy-checked replies, retries, and a complete audit record.
             </p>
-            <Link to="/guardrails" className="lp-outline-btn lp-btn-lg lp-process-next-btn">
-              Next: Guardrails →
+            <Link to="/safety" className="lp-outline-btn lp-btn-lg lp-process-next-btn">
+              Next: Safety →
             </Link>
           </div>
         </div>
@@ -442,19 +266,19 @@ function ProcessPage() {
   )
 }
 
-function GuardrailsPage() {
+function SafetyPage() {
   return (
-    <div className="lp-page-fill">
-      <section className="lp-safety-band">
-        <div className="lp-safety-inner">
+    <div className="lp-page-fill lp-safety-fit">
+      <section className="lp-safety-band lp-safety-band-compact">
+        <div className="lp-safety-inner lp-safety-inner-compact">
           <div className="lp-safety-copy">
             <span className="lp-mono-label lp-mono-lime">SECURITY &amp; POLICY</span>
             <h1>Your AI never promises a refund you didn&apos;t authorize.</h1>
             <p>
-              Deterministic refund-policy validation runs on every generated draft and every human edit. Underneath: HttpOnly rotating cookie sessions with reuse detection, CSRF origin checks, Pino structured logs, and optional Sentry error tracking.
+              Every generated draft and human edit passes deterministic refund-policy checks—backed by HttpOnly rotating cookies, CSRF protection, structured logging, and optional Sentry tracking.
             </p>
           </div>
-          <ul className="lp-safety-list">
+          <ul className="lp-safety-list lp-safety-list-compact">
             <li><span className="lp-check-mark">01</span> Multi-tenant workspace isolation</li>
             <li><span className="lp-check-mark">02</span> Single-use email verify &amp; password reset tokens</li>
             <li><span className="lp-check-mark">03</span> HMAC-SHA256 verified WhatsApp webhooks</li>
@@ -463,21 +287,23 @@ function GuardrailsPage() {
         </div>
       </section>
 
-      <section className="lp-ledger-section">
-        <div className="lp-band-head">
+      <section className="lp-safety-examples">
+        <div className="lp-safety-examples-head">
           <span className="lp-mono-label">SAFETY RULE EXAMPLES</span>
           <h2>Blocked vs. approved reply phrasing.</h2>
         </div>
 
-        <div className="lp-workflow-grid">
+        <div className="lp-workflow-grid lp-safety-examples-grid">
           {GUARDRAIL_EXAMPLES.map((example, idx) => (
-            <div key={idx} className="lp-workflow-col">
-              <div className="lp-workflow-meta">
+            <div key={idx} className="lp-workflow-col lp-safety-example-col">
+              <div className="lp-workflow-meta lp-safety-meta-compact">
                 <span className={`lp-verdict lp-verdict-${example.cls}`}>
                   {example.verdict}
                 </span>
               </div>
-              <blockquote className="lp-guardrail-quote">{example.text}</blockquote>
+              <blockquote className="lp-guardrail-quote lp-guardrail-quote-compact">
+                {example.text}
+              </blockquote>
               <p>{example.reason}</p>
             </div>
           ))}
@@ -487,19 +313,17 @@ function GuardrailsPage() {
   )
 }
 
-export function LandingPage({ theme, onToggleTheme, page = 'hero' }) {
+export function LandingPage({ theme, onToggleTheme, page = 'home' }) {
   return (
     <div className="lp-shell">
       <PublicHeader theme={theme} onToggleTheme={onToggleTheme} />
       <main className="lp-main">
-        {page === 'home' ? (
-          <HomeShowcasePage />
-        ) : page === 'process' ? (
+        {page === 'process' ? (
           <ProcessPage />
-        ) : page === 'guardrails' ? (
-          <GuardrailsPage />
+        ) : page === 'safety' ? (
+          <SafetyPage />
         ) : (
-          <HeroPage />
+          <HomeShowcasePage />
         )}
       </main>
       <PublicFooter />

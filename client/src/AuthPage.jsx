@@ -178,7 +178,7 @@ export function AuthPage({
                 autoComplete="name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="e.g. Maya Patel"
+                placeholder="e.g. Rohan Mehta"
                 maxLength={120}
                 disabled={submitting}
                 required

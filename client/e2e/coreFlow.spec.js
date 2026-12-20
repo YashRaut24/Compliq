@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test'
 test('landing page, dark/light toggle, dedicated feature pages, and core complaint flow', async ({ page }) => {
   await page.goto('/')
 
-  // 1. Unique landing page renders for signed-out visitors
+  // 1. Home showcase renders directly at /
   await expect(
-    page.getByRole('heading', { name: /Every customer complaint/ }),
+    page.getByRole('heading', { name: 'Six focused pages. Zero clutter.' }),
   ).toBeVisible()
 
   // Dark / Light mode toggle works and persists across reload
@@ -18,11 +18,7 @@ test('landing page, dark/light toggle, dedicated feature pages, and core complai
     .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme')))
     .toBe(toggledTheme)
 
-  // Interactive demo tabs work on landing page
-  await page.getByRole('tab', { name: 'Late catering' }).click()
-  await expect(page.getByText(/catering order was due/i)).toBeVisible()
-
-  // Public nav pages live on separate routes (/home, /process, /guardrails)
+  // Public nav pages live on separate routes (/home, /process, /safety)
   await page.getByRole('link', { name: 'Home', exact: true }).first().click()
   await expect(page).toHaveURL(/\/home$/)
   await expect(page.getByRole('heading', { name: 'Six focused pages. Zero clutter.' })).toBeVisible()
@@ -31,20 +27,21 @@ test('landing page, dark/light toggle, dedicated feature pages, and core complai
   await expect(page).toHaveURL(/\/process$/)
   await expect(page.getByRole('heading', { name: 'Built around how support teams actually work.' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Guardrails', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/guardrails$/)
+  await page.getByRole('link', { name: 'Safety', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/safety$/)
   await expect(page.getByRole('heading', { name: /Your AI never promises a refund/ })).toBeVisible()
 
-  // 2. Navigate to /login, verify Back to home returns to landing page, then /register
+  // 2. Navigate to /login, verify Back to home returns to Home showcase, then /register
   await page.getByRole('link', { name: 'Sign in', exact: true }).first().click()
   await expect(page).toHaveURL(/\/login$/)
   await page.getByRole('link', { name: /Back to home/ }).click()
   await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('heading', { name: 'Six focused pages. Zero clutter.' })).toBeVisible()
 
   await page.getByRole('link', { name: /Get started/ }).first().click()
   await expect(page).toHaveURL(/\/register$/)
-  await page.getByLabel('Full name').fill('Maya Patel')
-  await page.getByLabel('Work email').fill(`maya.${Date.now()}@example.com`)
+  await page.getByLabel('Full name').fill('Rohan Mehta')
+  await page.getByLabel('Work email').fill(`rohan.${Date.now()}@example.com`)
   await page.getByLabel('Password').fill('strongpassword123')
   await page.getByRole('button', { name: 'Create account' }).click()
 
