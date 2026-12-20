@@ -9,6 +9,10 @@ const upload = multer({
 });
 
 router.get("/", complaintController.getComplaints);
+router.get(
+  "/delivery-capabilities",
+  complaintController.getDeliveryCapabilities
+);
 router.post("/", complaintController.createComplaint);
 router.post("/bulk", upload.single("file"), complaintController.uploadComplaints);
 router.get("/bulk/jobs", complaintController.getBulkImportJobs);
@@ -22,5 +26,9 @@ router.delete("/:id", complaintController.deleteComplaint);
 router.patch("/:id/reply", complaintController.updateComplaintReply);
 router.post("/:id/reply/approve", complaintController.approveComplaintReply);
 router.post("/:id/reply/send", complaintController.sendComplaintReply);
+router.post("/:id/reply/retry", complaintController.retryComplaintDelivery);
+router.post("/:id/assign", complaintController.assignComplaint);
+router.post("/:id/notes", complaintController.addInternalNote);
+router.get("/:id/activity", complaintController.getComplaintActivity);
 
 module.exports = router;

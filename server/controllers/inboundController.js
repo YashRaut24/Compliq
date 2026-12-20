@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const { z, ZodError } = require("zod");
 const Business = require("../models/Business");
+const Complaint = require("../models/Complaint");
 const { processInboundComplaint } = require("../services/complaintPipeline");
 const { logger } = require("../services/logger");
 const { captureException } = require("../services/sentry");
@@ -336,6 +337,95 @@ exports.verifyWhatsAppWebhook = async (req, res) => {
   }
 };
 
+function extractWhatsAppStatuses(body) {
+  const statuses = [];
+  const entries = Array.isArray(body?.entry) ? body.entry : [];
+
+  for (const entry of entries) {
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const list = Array.isArray(change?.value?.statuses)
+        ? change.value.statuses
+        : [];
+      for (const item of list) {
+        if (item?.id && item?.status) {
+          const errorDetail = item.errors?.[0]?.title || item.errors?.[0]?.message || "";
+          statuses.push({
+            externalId: String(item.id),
+            status: String(item.status).toLowerCase(),
+            error: String(errorDetail).slice(0, 500),
+          });
+        }
+      }
+    }
+  }
+
+  return statuses;
+}
+
+const RESEND_EVENT_STATUS_MAP = {
+  "email.sent": "sent",
+  "email.delivered": "delivered",
+  "email.bounced": "bounced",
+  "email.delivery_delayed": "queued",
+  "email.complained": "failed",
+  "email.failed": "failed",
+};
+
+exports.receiveEmailDeliveryWebhook = async (req, res) => {
+  const expectedSecret =
+    process.env.RESEND_WEBHOOK_SECRET?.trim() ||
+    process.env.INBOUND_WEBHOOK_SECRET?.trim() ||
+    "";
+  const providedSecret =
+    req.headers["x-webhook-secret"] ||
+    (typeof req.headers.authorization === "string" &&
+    req.headers.authorization.startsWith("Bearer ")
+      ? req.headers.authorization.slice("Bearer ".length).trim()
+      : "");
+
+  if (!expectedSecret || !timingSafeMatch(String(providedSecret), expectedSecret)) {
+    return res.status(401).json({ message: "Invalid delivery webhook secret" });
+  }
+
+  const eventType = String(req.body?.type || "").toLowerCase();
+  const mappedStatus = RESEND_EVENT_STATUS_MAP[eventType];
+  const emailId = req.body?.data?.email_id || req.body?.data?.id || null;
+
+  if (!mappedStatus || !emailId) {
+    return res.status(200).json({ ignored: true });
+  }
+
+  try {
+    const errorMessage =
+      mappedStatus === "bounced" || mappedStatus === "failed"
+        ? String(req.body?.data?.bounce?.message || req.body?.data?.reason || eventType).slice(0, 500)
+        : "";
+
+    const updated = await Complaint.findOneAndUpdate(
+      { replyDeliveryId: String(emailId) },
+      {
+        $set: {
+          replyDeliveryStatus: mappedStatus,
+          replyDeliveryUpdatedAt: new Date(),
+          ...(errorMessage ? { replyDeliveryError: errorMessage } : {}),
+        },
+      },
+      { new: true }
+    ).lean();
+
+    return res.status(200).json({
+      accepted: true,
+      matched: Boolean(updated),
+      status: mappedStatus,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "webhook.email_delivery_failed");
+    captureException(error, { tags: { area: "webhook-delivery" } });
+    return res.status(500).json({ message: "Failed to process delivery event" });
+  }
+};
+
 exports.receiveWhatsAppWebhook = async (req, res) => {
   let slug;
   try {
@@ -361,8 +451,10 @@ exports.receiveWhatsAppWebhook = async (req, res) => {
     }
 
     const messages = extractWhatsAppMessages(req.body);
+    const statuses = extractWhatsAppStatuses(req.body);
     let created = 0;
     let duplicates = 0;
+    let statusUpdates = 0;
 
     for (const msg of messages) {
       if (!msg.message) continue;
@@ -380,11 +472,30 @@ exports.receiveWhatsAppWebhook = async (req, res) => {
       else created += 1;
     }
 
+    for (const item of statuses) {
+      if (!["sent", "delivered", "read", "failed"].includes(item.status)) continue;
+      const updated = await Complaint.findOneAndUpdate(
+        { business: business._id, replyDeliveryId: item.externalId },
+        {
+          $set: {
+            replyDeliveryStatus: item.status,
+            replyDeliveryUpdatedAt: new Date(),
+            ...(item.status === "failed" && item.error
+              ? { replyDeliveryError: item.error }
+              : {}),
+          },
+        },
+        { new: true }
+      ).lean();
+      if (updated) statusUpdates += 1;
+    }
+
     return res.status(200).json({
       accepted: true,
       received: messages.length,
       created,
       duplicates,
+      statusUpdates,
     });
   } catch (error) {
     const statusCode = error.statusCode || 500;
@@ -401,3 +512,4 @@ exports.receiveWhatsAppWebhook = async (req, res) => {
 module.exports.verifyMetaSignature = verifyMetaSignature;
 module.exports.extractEmailWebhookFields = extractEmailWebhookFields;
 module.exports.extractWhatsAppMessages = extractWhatsAppMessages;
+module.exports.extractWhatsAppStatuses = extractWhatsAppStatuses;

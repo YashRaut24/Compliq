@@ -76,6 +76,39 @@ const complaintSchema = new mongoose.Schema(
       enum: ["new", "in_review", "resolved"],
       default: "new",
     },
+    assignedTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    internalNotes: {
+      type: [
+        {
+          author: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+          },
+          authorName: {
+            type: String,
+            trim: true,
+            maxlength: 120,
+            default: "Team member",
+          },
+          text: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 2000,
+          },
+          createdAt: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

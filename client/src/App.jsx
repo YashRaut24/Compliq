@@ -100,6 +100,11 @@ function App() {
   const [businessesError, setBusinessesError] = useState('')
   const [activeBusinessId, setActiveBusinessId] = useState(getStoredBusinessId)
   const [settingsKey, setSettingsKey] = useState(0)
+  const [deliveryCapabilities, setDeliveryCapabilities] = useState({
+    email: false,
+    whatsapp: false,
+  })
+  const [teamMembers, setTeamMembers] = useState([])
 
   const searchInputRef = useRef(null)
   const [complaints, setComplaints] = useState([])
@@ -315,6 +320,52 @@ function App() {
     loadBusinesses()
     return () => controller.abort()
   }, [authStatus, refreshKey])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') return undefined
+    const controller = new AbortController()
+
+    async function loadCapabilities() {
+      try {
+        const response = await api.get('/complaints/delivery-capabilities', {
+          signal: controller.signal,
+        })
+        if (response.data?.capabilities) {
+          setDeliveryCapabilities({
+            email: Boolean(response.data.capabilities.email),
+            whatsapp: Boolean(response.data.capabilities.whatsapp),
+          })
+        }
+      } catch {
+        // Non-fatal: manual mailto/wa.me and Mark sent & resolve remain available.
+      }
+    }
+
+    loadCapabilities()
+    return () => controller.abort()
+  }, [authStatus])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !activeBusinessId) {
+      return undefined
+    }
+    const controller = new AbortController()
+
+    async function loadTeam() {
+      try {
+        const response = await api.get(
+          `/businesses/${encodeURIComponent(activeBusinessId)}/team`,
+          { signal: controller.signal },
+        )
+        setTeamMembers(Array.isArray(response.data?.members) ? response.data.members : [])
+      } catch {
+        if (!controller.signal.aborted) setTeamMembers([])
+      }
+    }
+
+    loadTeam()
+    return () => controller.abort()
+  }, [authStatus, activeBusinessId, refreshKey])
 
   useEffect(() => {
     const trimmed = search.trim()
@@ -1089,6 +1140,8 @@ function App() {
                       <ComplaintCard
                         key={complaint._id || complaint.id}
                         complaint={complaint}
+                        deliveryCapabilities={deliveryCapabilities}
+                        teamMembers={teamMembers}
                         onComplaintUpdated={updateComplaintInList}
                         onComplaintDeleted={deleteComplaintFromList}
                       />

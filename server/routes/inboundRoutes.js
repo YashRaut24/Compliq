@@ -32,6 +32,11 @@ webhookRouter.post(
   webhookLimiter,
   inboundController.receiveEmailWebhook
 );
+webhookRouter.post(
+  "/delivery/email",
+  webhookLimiter,
+  inboundController.receiveEmailDeliveryWebhook
+);
 webhookRouter.get(
   "/whatsapp/:slug",
   inboundController.verifyWhatsAppWebhook

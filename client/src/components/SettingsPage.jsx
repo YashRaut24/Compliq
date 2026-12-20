@@ -21,6 +21,12 @@ export function SettingsPage({
   const [rotatingSecret, setRotatingSecret] = useState(false)
   const [togglingForm, setTogglingForm] = useState(false)
   const [copiedKey, setCopiedKey] = useState('')
+  const [team, setTeam] = useState({ role: 'owner', members: [], invites: [] })
+  const [teamError, setTeamError] = useState('')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState('member')
+  const [inviting, setInviting] = useState(false)
+  const [lastInviteUrl, setLastInviteUrl] = useState('')
   const [businessId, setBusinessId] = useState(activeBusinessId)
   const [loadedBusinessId, setLoadedBusinessId] = useState(initialBusiness ? activeBusinessId : '')
   const [creatingNew, setCreatingNew] = useState(false)
@@ -178,6 +184,90 @@ export function SettingsPage({
     loadInboundConfig()
     return () => controller.abort()
   }, [loadedBusinessId, creatingNew])
+
+  useEffect(() => {
+    if (!loadedBusinessId || creatingNew) {
+      return undefined
+    }
+    const controller = new AbortController()
+
+    async function loadTeam() {
+      try {
+        const response = await api.get(
+          `/businesses/${encodeURIComponent(loadedBusinessId)}/team`,
+          { signal: controller.signal },
+        )
+        setTeam({
+          role: response.data?.role || 'owner',
+          members: Array.isArray(response.data?.members) ? response.data.members : [],
+          invites: Array.isArray(response.data?.invites) ? response.data.invites : [],
+        })
+      } catch {
+        // Non-fatal.
+      }
+    }
+
+    loadTeam()
+    return () => controller.abort()
+  }, [loadedBusinessId, creatingNew])
+
+  async function handleSendInvite(event) {
+    event.preventDefault()
+    if (!loadedBusinessId || !inviteEmail.trim()) return
+    setInviting(true)
+    setTeamError('')
+    setLastInviteUrl('')
+    try {
+      const response = await api.post(
+        `/businesses/${encodeURIComponent(loadedBusinessId)}/invites`,
+        { email: inviteEmail.trim(), role: inviteRole },
+      )
+      if (response.data?.invite) {
+        setTeam((current) => ({
+          ...current,
+          invites: [response.data.invite, ...current.invites],
+        }))
+      }
+      if (response.data?.inviteUrl) {
+        setLastInviteUrl(response.data.inviteUrl)
+      }
+      setInviteEmail('')
+    } catch (requestError) {
+      setTeamError(getRequestErrorMessage(requestError, 'Could not send invite.'))
+    } finally {
+      setInviting(false)
+    }
+  }
+
+  async function handleRevokeInvite(inviteId) {
+    setTeamError('')
+    try {
+      await api.delete(
+        `/businesses/${encodeURIComponent(loadedBusinessId)}/invites/${encodeURIComponent(inviteId)}`,
+      )
+      setTeam((current) => ({
+        ...current,
+        invites: current.invites.filter((item) => item.id !== inviteId),
+      }))
+    } catch (requestError) {
+      setTeamError(getRequestErrorMessage(requestError, 'Could not revoke invite.'))
+    }
+  }
+
+  async function handleRemoveMember(memberUserId) {
+    setTeamError('')
+    try {
+      await api.delete(
+        `/businesses/${encodeURIComponent(loadedBusinessId)}/members/${encodeURIComponent(memberUserId)}`,
+      )
+      setTeam((current) => ({
+        ...current,
+        members: current.members.filter((item) => item.id !== memberUserId),
+      }))
+    } catch (requestError) {
+      setTeamError(getRequestErrorMessage(requestError, 'Could not remove member.'))
+    }
+  }
 
   async function copyValue(key, value) {
     if (!value) return
@@ -475,6 +565,99 @@ export function SettingsPage({
                   </div>
                 </div>
               </div>
+            )}
+          </div>
+        )}
+
+        {hasLoadedProfile && (
+          <div className="settings-inbound-section">
+            <div className="settings-inbound-header">
+              <div>
+                <h3>Team &amp; RBAC</h3>
+                <p>Invite teammates, assign complaints, and manage workspace roles.</p>
+              </div>
+            </div>
+
+            {team.members.length > 0 && (
+              <ul className="team-list">
+                {team.members.map((member) => (
+                  <li key={member.id} className="team-row">
+                    <div>
+                      <strong>{member.name}</strong>
+                      <span>{member.email}</span>
+                    </div>
+                    <div className="team-row-actions">
+                      <span className="badge status-badge">
+                        {member.role}
+                      </span>
+                      {team.role === 'owner' && !member.isPrimaryOwner && (
+                        <button
+                          type="button"
+                          className="delete-button"
+                          onClick={() => handleRemoveMember(member.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {team.role === 'owner' && (
+              <form className="team-invite-form" onSubmit={handleSendInvite}>
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(event) => setInviteEmail(event.target.value)}
+                  placeholder="teammate@company.com"
+                  required
+                  disabled={inviting}
+                />
+                <select
+                  value={inviteRole}
+                  onChange={(event) => setInviteRole(event.target.value)}
+                  disabled={inviting}
+                >
+                  <option value="member">Member</option>
+                  <option value="owner">Owner</option>
+                </select>
+                <button
+                  type="submit"
+                  className="submit-button"
+                  disabled={inviting || !inviteEmail.trim()}
+                >
+                  {inviting ? 'Inviting…' : 'Send invite'}
+                </button>
+              </form>
+            )}
+
+            {lastInviteUrl && (
+              <p className="field-hint">
+                Dev invite link: <code>{lastInviteUrl}</code>
+              </p>
+            )}
+            {teamError && <p className="form-error" role="alert">{teamError}</p>}
+
+            {team.invites.length > 0 && (
+              <ul className="team-list">
+                {team.invites.map((invite) => (
+                  <li key={invite.id} className="team-row">
+                    <div>
+                      <strong>{invite.email}</strong>
+                      <span>Pending invite · {invite.role}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => handleRevokeInvite(invite.id)}
+                    >
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}

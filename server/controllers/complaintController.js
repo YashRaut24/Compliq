@@ -3,12 +3,18 @@ const mongoose = require("mongoose");
 const Business = require("../models/Business");
 const Complaint = require("../models/Complaint");
 const BulkImportJob = require("../models/BulkImportJob");
+const ComplaintActivity = require("../models/ComplaintActivity");
+const User = require("../models/User");
 const { processComplaint } = require("../services/complaintPipeline");
 const { parseComplaintCsv } = require("../services/complaintCsv");
 const {
   serializeBulkJob,
   enqueueBulkJob,
 } = require("../services/bulkImportQueue");
+const { getDeliveryCapabilities } = require("../services/outboundMailer");
+const { attemptLiveDelivery } = require("../services/deliveryRetryQueue");
+const { recordComplaintActivity } = require("../services/auditLog");
+const { isBusinessMember } = require("./teamController");
 const checkReplySafety = require("../services/replySafety");
 const {
   getOwnedBusinessIds,
@@ -45,6 +51,7 @@ const ComplaintTriageSchema = z
 const SendReplySchema = z.strictObject({
   channel: z.enum(["email", "whatsapp", "other"]).optional(),
   markResolved: z.boolean().default(true),
+  mode: z.enum(["recorded", "live"]).default("recorded"),
 });
 
 function escapeRegExp(value) {
@@ -200,6 +207,14 @@ exports.updateComplaint = async (req, res) => {
       return res.status(404).json({ message: "Complaint not found" });
     }
 
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "triage_updated",
+      details: updates,
+    });
+
     res.status(200).json({ complaint });
   } catch (error) {
     logger.error({ err: error }, "complaints.update_failed");
@@ -227,6 +242,13 @@ exports.deleteComplaint = async (req, res) => {
     if (!deleted) {
       return res.status(404).json({ message: "Complaint not found" });
     }
+
+    recordComplaintActivity({
+      complaintId: deleted._id,
+      businessId: deleted.business,
+      actor: req.user,
+      action: "complaint_deleted",
+    });
 
     res.status(200).json({ deletedId: String(deleted._id) });
   } catch (error) {
@@ -292,6 +314,13 @@ exports.updateComplaintReply = async (req, res) => {
           replyApprovedAt: null,
           replySentAt: null,
           replySentChannel: null,
+          replyDeliveryStatus: "none",
+          replyDeliveryProvider: "none",
+          replyDeliveryId: null,
+          replyDeliveryAttempts: 0,
+          replyDeliveryError: "",
+          replyDeliveryUpdatedAt: null,
+          replyDeliveryNextRetryAt: null,
         },
       },
       { new: true, runValidators: true }
@@ -300,6 +329,13 @@ exports.updateComplaintReply = async (req, res) => {
     if (!complaint) {
       return res.status(404).json({ message: "Complaint not found" });
     }
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "reply_edited",
+    });
 
     res.status(200).json({ complaint });
   } catch (error) {
@@ -351,6 +387,13 @@ exports.approveComplaintReply = async (req, res) => {
       },
       { new: true, runValidators: true }
     ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "reply_approved",
+    });
 
     res.status(200).json({ complaint });
   } catch (error) {
@@ -406,11 +449,58 @@ exports.sendComplaintReply = async (req, res) => {
 
     const now = new Date();
     const channel = input.channel || existing.source || "other";
+
+    if (input.mode === "live") {
+      const outcome = await attemptLiveDelivery(existing._id, {
+        channel,
+        markResolved: input.markResolved,
+      });
+
+      if (outcome.status === "sent") {
+        return res.status(200).json({
+          complaint: outcome.complaint,
+          delivery: {
+            channel,
+            mode: "live",
+            provider: outcome.provider,
+            externalId: outcome.externalId,
+            status: "sent",
+            sentAt: outcome.complaint?.replySentAt || now,
+          },
+        });
+      }
+
+      if (outcome.status === "queued") {
+        return res.status(202).json({
+          complaint: outcome.complaint,
+          message: "Temporary delivery issue — retry scheduled automatically.",
+          delivery: {
+            channel,
+            mode: "live",
+            status: "queued",
+            retrying: true,
+            nextRetryAt: outcome.nextRetryAt,
+            error: outcome.error,
+          },
+        });
+      }
+
+      return res.status(outcome.statusCode || 502).json({
+        message: outcome.error || "Live delivery failed",
+        complaint: outcome.complaint,
+      });
+    }
+
     const updates = {
       replyStatus: "sent",
       replyApprovedAt: existing.replyApprovedAt || now,
       replySentAt: now,
       replySentChannel: channel,
+      replyDeliveryStatus: "recorded",
+      replyDeliveryProvider: "manual",
+      replyDeliveryError: "",
+      replyDeliveryUpdatedAt: now,
+      replyDeliveryNextRetryAt: null,
     };
 
     if (input.markResolved) {
@@ -422,6 +512,14 @@ exports.sendComplaintReply = async (req, res) => {
       { $set: updates },
       { new: true, runValidators: true }
     ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "reply_sent",
+      details: { channel, mode: "recorded", markResolved: input.markResolved },
+    });
 
     res.status(200).json({
       complaint,
@@ -435,6 +533,61 @@ exports.sendComplaintReply = async (req, res) => {
     logger.error({ err: error }, "complaints.reply_send_failed");
     captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to record sent reply" });
+  }
+};
+
+exports.getDeliveryCapabilities = (_req, res) => {
+  return res.status(200).json({
+    capabilities: getDeliveryCapabilities(),
+  });
+};
+
+exports.retryComplaintDelivery = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const channel = existing.replySentChannel || existing.source || "other";
+    const outcome = await attemptLiveDelivery(existing._id, {
+      channel,
+      markResolved: true,
+      isRetry: true,
+    });
+
+    if (outcome.status === "sent") {
+      return res.status(200).json({
+        complaint: outcome.complaint,
+        delivery: {
+          channel,
+          mode: "live",
+          provider: outcome.provider,
+          externalId: outcome.externalId,
+          status: "sent",
+        },
+      });
+    }
+
+    if (outcome.status === "queued") {
+      return res.status(202).json({
+        complaint: outcome.complaint,
+        message: "Retry queued due to a temporary provider error.",
+      });
+    }
+
+    return res.status(outcome.statusCode || 502).json({
+      message: outcome.error || "Retry delivery failed",
+      complaint: outcome.complaint,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.reply_retry_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to retry delivery" });
   }
 };
 
@@ -578,5 +731,167 @@ exports.cancelBulkImportJob = async (req, res) => {
     logger.error({ err: error }, "complaints.bulk_cancel_failed");
     captureException(error, { tags: { area: "bulk-import" } });
     return res.status(500).json({ message: "Failed to cancel bulk import job" });
+  }
+};
+
+exports.assignComplaint = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  let input;
+  try {
+    input = z
+      .strictObject({
+        assignedTo: z
+          .string()
+          .trim()
+          .refine((id) => mongoose.isValidObjectId(id), "Invalid user ID")
+          .nullable(),
+      })
+      .parse(req.body);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: error.issues[0]?.message || "Invalid assignee",
+      });
+    }
+    throw error;
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    let assigneeName = "Unassigned";
+    if (input.assignedTo) {
+      const business = await Business.findById(existing.business)
+        .select("_id owner members")
+        .lean();
+      if (!business || !isBusinessMember(business, input.assignedTo)) {
+        return res.status(400).json({
+          message: "Assigned user is not a member of this workspace",
+        });
+      }
+      const user = await User.findById(input.assignedTo)
+        .select("_id name email")
+        .lean();
+      if (!user) {
+        return res.status(400).json({ message: "Assigned user not found" });
+      }
+      assigneeName = user.name || user.email;
+    }
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: existing.business },
+      { $set: { assignedTo: input.assignedTo } },
+      { new: true }
+    ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "assigned",
+      details: { assignedTo: input.assignedTo, assignedToName: assigneeName },
+    });
+
+    return res.status(200).json({ complaint });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.assign_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to assign complaint" });
+  }
+};
+
+exports.addInternalNote = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  let input;
+  try {
+    input = z
+      .strictObject({
+        text: z.string().trim().min(1, "Note cannot be empty").max(2000),
+      })
+      .parse(req.body);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: error.issues[0]?.message || "Invalid internal note",
+      });
+    }
+    throw error;
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const note = {
+      author: req.user.id,
+      authorName: req.user.name || req.user.email || "Team member",
+      text: input.text,
+      createdAt: new Date(),
+    };
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: existing.business },
+      { $push: { internalNotes: note } },
+      { new: true }
+    ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "note_added",
+      details: { preview: input.text.slice(0, 120) },
+    });
+
+    return res.status(201).json({ complaint });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.note_add_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to add internal note" });
+  }
+};
+
+exports.getComplaintActivity = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const activities = await ComplaintActivity.find({
+      complaint: existing._id,
+    })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+
+    return res.status(200).json({
+      activity: activities.map((item) => ({
+        id: String(item._id),
+        action: item.action,
+        actorName: item.actorName || "System",
+        details: item.details || {},
+        createdAt: item.createdAt,
+      })),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.activity_fetch_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to load activity log" });
   }
 };

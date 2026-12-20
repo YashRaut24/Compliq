@@ -40,8 +40,37 @@ const businessSchema = new mongoose.Schema(
       select: false,
       default: null,
     },
+    members: {
+      type: [
+        {
+          _id: false,
+          user: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+          },
+          role: {
+            type: String,
+            enum: ["owner", "member"],
+            default: "member",
+          },
+          invitedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+          },
+          joinedAt: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );
+
+businessSchema.index({ "members.user": 1 });
 
 module.exports = mongoose.model("Business", businessSchema);

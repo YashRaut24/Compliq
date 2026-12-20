@@ -2607,6 +2607,175 @@
   text-decoration: none;
 }
 
+.delivery-status-badge {
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 8px;
+}
+
+.delivery-sent,
+.delivery-delivered,
+.delivery-read {
+  color: #2f6b3e;
+  background: #e7f4ed;
+}
+
+.delivery-queued {
+  color: #7d6429;
+  background: #fbf3df;
+}
+
+.delivery-bounced,
+.delivery-failed {
+  color: #9e3d35;
+  background: #fbefed;
+}
+
+.delivery-error-text {
+  margin-top: 6px;
+}
+
+.collab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.collab-toggle {
+  padding: 3px 8px;
+  color: #5c6860;
+  background: #f5f7f3;
+  border: 1px solid #e3e8df;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.collab-toggle.active {
+  color: #264030;
+  background: #eaf2e6;
+  border-color: #c4d7be;
+}
+
+.collab-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: #fafbf9;
+  border: 1px solid #e8ece5;
+  border-radius: 7px;
+}
+
+.notes-list,
+.activity-list,
+.team-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-item {
+  padding: 7px 9px;
+  background: #fff;
+  border: 1px solid #eaece8;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.note-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #7d8680;
+  font-size: 9px;
+  margin-bottom: 3px;
+}
+
+.note-meta strong {
+  color: #344039;
+}
+
+.note-item p {
+  margin: 0;
+  color: #3b463f;
+  line-height: 1.5;
+}
+
+.note-form,
+.team-invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.note-form input,
+.team-invite-form input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #e0e5df;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 10px;
+}
+
+.team-invite-form select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #e0e5df;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 10px;
+}
+
+.activity-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 9px;
+  color: #4f5b54;
+}
+
+.activity-time {
+  margin-left: auto;
+  color: #939b95;
+}
+
+.team-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #f8faf6;
+  border: 1px solid #e7ece3;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.team-row > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.team-row span {
+  color: #7d8680;
+  font-size: 9px;
+}
+
+.team-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .pagination-controls {
   display: flex;
   align-items: center;
