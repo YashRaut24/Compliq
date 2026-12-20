@@ -660,9 +660,26 @@ function App() {
   }
 
   if (authStatus !== 'authenticated' || !user) {
-    const showAuthForm = isAuthRoute || Boolean(resetPasswordToken) || Boolean(sessionError)
-    if (!showAuthForm && location.pathname === '/' && !verifyNotice.text) {
-      return <LandingPage theme={theme} onToggleTheme={toggleTheme} />
+    const showAuthForm = isAuthRoute || Boolean(resetPasswordToken)
+    const publicLandingPage =
+      location.pathname === '/index'
+        ? 'index'
+        : location.pathname === '/process'
+          ? 'process'
+          : location.pathname === '/guardrails'
+            ? 'guardrails'
+            : location.pathname === '/'
+              ? 'home'
+              : null
+
+    if (!showAuthForm && publicLandingPage && !verifyNotice.text) {
+      return (
+        <LandingPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          page={publicLandingPage}
+        />
+      )
     }
     return (
       <>

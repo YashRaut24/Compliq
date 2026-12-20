@@ -123,11 +123,15 @@ export function AuthPage({
 
   return (
     <div className="auth-shell">
-      {onToggleTheme && (
-        <div className="auth-theme-corner">
+      <div className="auth-top-bar">
+        <Link to="/" className="auth-back-home">
+          <span aria-hidden="true">←</span>
+          <span>Back to home</span>
+        </Link>
+        {onToggleTheme && (
           <ThemeToggle theme={theme} onToggle={onToggleTheme} compact />
-        </div>
-      )}
+        )}
+      </div>
       <div className="auth-card">
         <Link to="/" className="auth-brand" style={{ textDecoration: 'none' }}>
           <span className="brand-mark">C</span>

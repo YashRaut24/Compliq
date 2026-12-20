@@ -19,11 +19,29 @@ test('landing page, dark/light toggle, dedicated feature pages, and core complai
     .toBe(toggledTheme)
 
   // Interactive demo tabs work on landing page
-  await page.getByRole('tab', { name: 'Late delivery' }).click()
-  await expect(page.getByText(/catering order was supposed to arrive/i)).toBeVisible()
+  await page.getByRole('tab', { name: 'Late catering' }).click()
+  await expect(page.getByText(/catering order was due/i)).toBeVisible()
 
-  // 2. Navigate to /register and create an account
-  await page.getByRole('link', { name: /Get started/ }).click()
+  // Public nav pages live on separate routes (/index, /process, /guardrails)
+  await page.getByRole('link', { name: 'Index', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/index$/)
+  await expect(page.getByRole('heading', { name: 'Six focused pages. Zero clutter.' })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Process', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/process$/)
+  await expect(page.getByRole('heading', { name: 'Built around how support teams actually work.' })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Guardrails', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/guardrails$/)
+  await expect(page.getByRole('heading', { name: /Your AI never promises a refund/ })).toBeVisible()
+
+  // 2. Navigate to /login, verify Back to home returns to landing page, then /register
+  await page.getByRole('link', { name: 'Sign in', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByRole('link', { name: /Back to home/ }).click()
+  await expect(page).toHaveURL(/\/$/)
+
+  await page.getByRole('link', { name: /Get started/ }).first().click()
   await expect(page).toHaveURL(/\/register$/)
   await page.getByLabel('Full name').fill('Maya Patel')
   await page.getByLabel('Work email').fill(`maya.${Date.now()}@example.com`)
