@@ -1,5 +1,7 @@
 const mongoose = require("mongoose");
 const { z, ZodError } = require("zod");
+const { logger } = require("../services/logger");
+const { captureException } = require("../services/sentry");
 const Business = require("../models/Business");
 
 const BusinessInputSchema = z.strictObject({
@@ -26,7 +28,8 @@ exports.getBusinesses = async (req, res) => {
 
     res.status(200).json({ businesses });
   } catch (error) {
-    console.error("Failed to fetch businesses:", error);
+    logger.error({ err: error }, "business.list_failed");
+    captureException(error, { tags: { area: "business" } });
     res.status(500).json({ message: "Failed to fetch businesses" });
   }
 };
@@ -48,7 +51,8 @@ exports.getBusiness = async (req, res) => {
 
     res.status(200).json({ business });
   } catch (error) {
-    console.error("Failed to fetch business:", error);
+    logger.error({ err: error }, "business.fetch_failed");
+    captureException(error, { tags: { area: "business" } });
     res.status(500).json({ message: "Failed to fetch business" });
   }
 };
@@ -69,7 +73,8 @@ exports.createBusiness = async (req, res) => {
       });
     }
 
-    console.error("Failed to create business:", error);
+    logger.error({ err: error }, "business.create_failed");
+    captureException(error, { tags: { area: "business" } });
     res.status(500).json({ message: "Failed to create business" });
   }
 };
@@ -105,7 +110,8 @@ exports.updateBusiness = async (req, res) => {
 
     res.status(200).json({ business });
   } catch (error) {
-    console.error("Failed to update business:", error);
+    logger.error({ err: error }, "business.update_failed");
+    captureException(error, { tags: { area: "business" } });
     res.status(500).json({ message: "Failed to update business" });
   }
 };

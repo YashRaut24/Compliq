@@ -2,8 +2,18 @@ import { useEffect, useState } from 'react'
 import { api, getRequestErrorMessage, isBusiness, setStoredBusinessId } from '../api'
 import { Icon } from './Icon'
 
-export function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) {
+export function SettingsPage({
+  activeBusinessId,
+  businesses,
+  onBusinessSaved,
+  user,
+  onResendVerification,
+  resendingVerification,
+  onLogoutAllDevices,
+}) {
   const initialBusiness = businesses.find((item) => item._id === activeBusinessId) || null
+  const [loggingOutAll, setLoggingOutAll] = useState(false)
+  const [securityError, setSecurityError] = useState('')
   const [businessId, setBusinessId] = useState(activeBusinessId)
   const [loadedBusinessId, setLoadedBusinessId] = useState(initialBusiness ? activeBusinessId : '')
   const [creatingNew, setCreatingNew] = useState(false)
@@ -261,6 +271,54 @@ export function SettingsPage({ activeBusinessId, businesses, onBusinessSaved }) 
       <aside className="settings-note">
         <strong>Tenant isolation</strong>
         <p>Only businesses owned by your signed-in account appear in your workspace switcher, inbox, and dashboard.</p>
+
+        {user && (
+          <div className="settings-security-section">
+            <strong>Account security</strong>
+            <p>
+              Email status:{' '}
+              <span className={user.emailVerified ? 'security-verified' : 'security-unverified'}>
+                {user.emailVerified ? 'Verified' : 'Unverified'}
+              </span>
+            </p>
+            {!user.emailVerified && onResendVerification && (
+              <button
+                type="button"
+                className="secondary-button settings-security-btn"
+                onClick={onResendVerification}
+                disabled={resendingVerification}
+              >
+                {resendingVerification ? 'Sending…' : 'Resend verification email'}
+              </button>
+            )}
+            {onLogoutAllDevices && (
+              <button
+                type="button"
+                className="secondary-button settings-security-btn"
+                disabled={loggingOutAll}
+                onClick={async () => {
+                  setLoggingOutAll(true)
+                  setSecurityError('')
+                  try {
+                    await onLogoutAllDevices()
+                  } catch (err) {
+                    setSecurityError(
+                      getRequestErrorMessage(err, 'Could not sign out from all devices.'),
+                    )
+                    setLoggingOutAll(false)
+                  }
+                }}
+              >
+                {loggingOutAll ? 'Signing out…' : 'Sign out all devices'}
+              </button>
+            )}
+            {securityError && (
+              <p className="form-error" role="alert">
+                {securityError}
+              </p>
+            )}
+          </div>
+        )}
       </aside>
     </div>
   )

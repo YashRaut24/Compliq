@@ -1,4 +1,5 @@
 const Groq = require("groq-sdk");
+const { recordLlmUsage } = require("./services/llmTelemetry");
 
 const DEFAULT_TIMEOUT_MS = 25000;
 const DEFAULT_MAX_RETRIES = 1;
@@ -107,8 +108,9 @@ async function generateText(prompt, options = {}) {
   }
 
   const client = getGroqClient();
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
   const payload = {
-    model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+    model,
     messages: [{ role: "user", content: prompt }],
   };
 
@@ -116,18 +118,47 @@ async function generateText(prompt, options = {}) {
     payload.response_format = options.responseFormat;
   }
 
+  const startTime = process.hrtime.bigint();
   let completion;
   try {
     completion = await client.chat.completions.create(payload);
   } catch (error) {
-    throw mapGroqError(error);
+    const mapped = mapGroqError(error);
+    const latencyMs = Number(process.hrtime.bigint() - startTime) / 1e6;
+    recordLlmUsage({
+      model,
+      latencyMs,
+      status: "error",
+      errorStatusCode: mapped.statusCode || 502,
+    });
+    throw mapped;
   }
 
+  const latencyMs = Number(process.hrtime.bigint() - startTime) / 1e6;
+  const usage = completion?.usage || {};
   const text = completion?.choices?.[0]?.message?.content;
 
   if (typeof text !== "string" || text.trim() === "") {
+    recordLlmUsage({
+      model: completion?.model || model,
+      promptTokens: usage.prompt_tokens,
+      completionTokens: usage.completion_tokens,
+      totalTokens: usage.total_tokens,
+      latencyMs,
+      status: "error",
+      errorStatusCode: 502,
+    });
     throw httpError("AI service returned an empty response.", 502);
   }
+
+  recordLlmUsage({
+    model: completion?.model || model,
+    promptTokens: usage.prompt_tokens,
+    completionTokens: usage.completion_tokens,
+    totalTokens: usage.total_tokens,
+    latencyMs,
+    status: "success",
+  });
 
   return text;
 }

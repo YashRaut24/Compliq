@@ -1,16 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import {
   api,
+  clearLegacyStoredAuthToken,
   getRequestErrorMessage,
-  getStoredAuthToken,
   getStoredBusinessId,
   HEALTH_URL,
   isBusiness,
   isComplaint,
   isPagination,
   isUser,
-  setStoredAuthToken,
   setStoredBusinessId,
   setUnauthorizedHandler,
 } from './api'
@@ -31,19 +31,62 @@ import './App.css'
 
 const DashboardPage = lazy(() => import('./components/DashboardPage'))
 
+function consumeInitialAuthParams() {
+  try {
+    const url = new URL(window.location.href)
+    const verifyEmailToken = url.searchParams.get('verifyEmail')?.trim() || ''
+    const resetPasswordToken = url.searchParams.get('resetPassword')?.trim() || ''
+    if (verifyEmailToken || resetPasswordToken) {
+      url.searchParams.delete('verifyEmail')
+      url.searchParams.delete('resetPassword')
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    }
+    return { verifyEmailToken, resetPasswordToken }
+  } catch {
+    return { verifyEmailToken: '', resetPasswordToken: '' }
+  }
+}
+
+function pageFromPathname(pathname) {
+  if (pathname === '/dashboard') return 'dashboard'
+  if (pathname === '/settings') return 'settings'
+  return 'inbox'
+}
+
 function App() {
-  const [authStatus, setAuthStatus] = useState(() => (getStoredAuthToken() ? 'checking' : 'unauthenticated'))
+  const location = useLocation()
+  const navigate = useNavigate()
+  const activePage = pageFromPathname(location.pathname)
+  const setActivePage = useCallback(
+    (nextPage) => {
+      const target =
+        nextPage === 'dashboard'
+          ? '/dashboard'
+          : nextPage === 'settings'
+            ? '/settings'
+            : '/inbox'
+      navigate(target)
+    },
+    [navigate],
+  )
+
+  const [initialAuthParams] = useState(consumeInitialAuthParams)
+  const [resetPasswordToken, setResetPasswordToken] = useState(initialAuthParams.resetPasswordToken)
+  const [verifyNotice, setVerifyNotice] = useState({ type: '', text: '' })
+  const [resendingVerification, setResendingVerification] = useState(false)
+
+  const [authStatus, setAuthStatus] = useState('checking')
   const [user, setUser] = useState(null)
   const [sessionError, setSessionError] = useState('')
   const [sessionCheckKey, setSessionCheckKey] = useState(0)
 
   const [health, setHealth] = useState({ state: 'checking', label: 'Checking system status…' })
 
-  const [activePage, setActivePage] = useState('inbox')
   const [businesses, setBusinesses] = useState([])
   const [businessesLoading, setBusinessesLoading] = useState(false)
   const [businessesError, setBusinessesError] = useState('')
   const [activeBusinessId, setActiveBusinessId] = useState(getStoredBusinessId)
+  const [settingsKey, setSettingsKey] = useState(0)
 
   const searchInputRef = useRef(null)
   const [complaints, setComplaints] = useState([])
@@ -67,8 +110,8 @@ function App() {
   const [submitError, setSubmitError] = useState('')
   const [submitSuccess, setSubmitSuccess] = useState('')
 
-  const handleLogout = useCallback((notice = '') => {
-    setStoredAuthToken('')
+  const resetClientSessionState = useCallback((notice = '') => {
+    clearLegacyStoredAuthToken()
     setStoredBusinessId('')
     setUser(null)
     setAuthStatus('unauthenticated')
@@ -85,17 +128,73 @@ function App() {
     setError('')
   }, [])
 
+  const handleLogout = useCallback(async (notice = '', { skipServer = false } = {}) => {
+    if (!skipServer) {
+      try {
+        await api.post('/auth/logout')
+      } catch {
+        // Proceed with local sign-out even if the network call fails.
+      }
+    }
+    resetClientSessionState(notice)
+  }, [resetClientSessionState])
+
+  const handleLogoutAllDevices = useCallback(async () => {
+    await api.post('/auth/logout-all')
+    resetClientSessionState('Signed out from all devices. Please sign in again.')
+  }, [resetClientSessionState])
+
+  const authStatusRef = useRef(authStatus)
   useEffect(() => {
+    authStatusRef.current = authStatus
+  }, [authStatus])
+
+  useEffect(() => {
+    clearLegacyStoredAuthToken()
     setUnauthorizedHandler(() => {
-      handleLogout('Your session expired. Please sign in again.')
+      const wasAuthenticated = authStatusRef.current === 'authenticated'
+      resetClientSessionState(
+        wasAuthenticated ? 'Your session expired. Please sign in again.' : '',
+      )
     })
     return () => setUnauthorizedHandler(null)
-  }, [handleLogout])
+  }, [resetClientSessionState])
 
   useEffect(() => {
-    const token = getStoredAuthToken()
+    const token = initialAuthParams.verifyEmailToken
     if (!token) return undefined
 
+    let active = true
+    async function confirmEmail() {
+      try {
+        const response = await api.post('/auth/verify-email', { token })
+        if (!active) return
+        if (isUser(response.data?.user)) {
+          setUser((current) => (current ? response.data.user : current))
+        }
+        setVerifyNotice({
+          type: 'success',
+          text: response.data?.message || 'Email verified successfully.',
+        })
+      } catch (requestError) {
+        if (!active) return
+        setVerifyNotice({
+          type: 'error',
+          text: getRequestErrorMessage(
+            requestError,
+            'This verification link is invalid or has expired.',
+          ),
+        })
+      }
+    }
+
+    confirmEmail()
+    return () => {
+      active = false
+    }
+  }, [initialAuthParams.verifyEmailToken])
+
+  useEffect(() => {
     const controller = new AbortController()
 
     async function verifySession() {
@@ -111,7 +210,7 @@ function App() {
       } catch (requestError) {
         if (controller.signal.aborted) return
         if (requestError?.response?.status === 401) {
-          setStoredAuthToken('')
+          clearLegacyStoredAuthToken()
           setUser(null)
           setAuthStatus('unauthenticated')
           return
@@ -302,8 +401,8 @@ function App() {
 
   const activeFilterCount = [category, urgency, status].filter(Boolean).length
 
-  function handleAuthenticated({ token, user: authenticatedUser }) {
-    setStoredAuthToken(token)
+  function handleAuthenticated({ user: authenticatedUser }) {
+    clearLegacyStoredAuthToken()
     setUser(authenticatedUser)
     setSessionError('')
     setBusinessesLoading(true)
@@ -311,10 +410,30 @@ function App() {
     setActivePage('inbox')
   }
 
+  async function handleResendVerification() {
+    setResendingVerification(true)
+    setVerifyNotice({ type: '', text: '' })
+    try {
+      const response = await api.post('/auth/resend-verification')
+      setVerifyNotice({
+        type: 'success',
+        text: response.data?.message || 'Verification email sent. Please check your inbox.',
+      })
+    } catch (requestError) {
+      setVerifyNotice({
+        type: 'error',
+        text: getRequestErrorMessage(requestError, 'Could not send verification email.'),
+      })
+    } finally {
+      setResendingVerification(false)
+    }
+  }
+
   function handleSelectBusiness(nextBusinessId) {
     setActiveBusinessId(nextBusinessId)
     setSubmitBusinessId(nextBusinessId)
     setStoredBusinessId(nextBusinessId)
+    setSettingsKey((k) => k + 1)
     setComplaints([])
     setPagination(emptyPagination)
     setPage(1)
@@ -442,7 +561,19 @@ function App() {
             {sessionError}
           </div>
         )}
-        <AuthPage onAuthenticated={handleAuthenticated} />
+        {verifyNotice.text && (
+          <div
+            className={`session-banner ${verifyNotice.type === 'success' ? 'session-banner-success' : ''}`}
+            role={verifyNotice.type === 'error' ? 'alert' : 'status'}
+          >
+            {verifyNotice.text}
+          </div>
+        )}
+        <AuthPage
+          onAuthenticated={handleAuthenticated}
+          initialResetToken={resetPasswordToken}
+          onResetTokenConsumed={() => setResetPasswordToken('')}
+        />
       </>
     )
   }
@@ -453,7 +584,15 @@ function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Compliq home">
+        <a
+          className="brand"
+          href="/inbox"
+          aria-label="Compliq home"
+          onClick={(event) => {
+            event.preventDefault()
+            setActivePage('inbox')
+          }}
+        >
           <span className="brand-mark">C</span>
           <span>compliq<span className="brand-period">.</span></span>
         </a>
@@ -572,6 +711,39 @@ function App() {
         </header>
 
         <section className="inbox-content">
+          {user.emailVerified === false && (
+            <div className="verify-email-banner" role="status">
+              <div>
+                <strong>Verify your email address</strong>
+                <span>
+                  Confirm <code>{user.email}</code> to protect your account and enable recovery.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={handleResendVerification}
+                disabled={resendingVerification}
+              >
+                {resendingVerification ? 'Sending…' : 'Resend email'}
+              </button>
+            </div>
+          )}
+          {verifyNotice.text && (
+            <div
+              className={`verify-feedback-banner ${verifyNotice.type === 'error' ? 'verify-feedback-error' : 'verify-feedback-success'}`}
+              role={verifyNotice.type === 'error' ? 'alert' : 'status'}
+            >
+              <span>{verifyNotice.text}</span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setVerifyNotice({ type: '', text: '' })}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="page-heading">
             <div>
               <div className="eyebrow"><span className="eyebrow-line" /> {activePage === 'inbox' ? 'CUSTOMER CARE' : activePage === 'dashboard' ? 'WORKSPACE OVERVIEW' : 'WORKSPACE SETTINGS'}</div>
@@ -616,10 +788,14 @@ function App() {
             </Suspense>
           ) : activePage === 'settings' ? (
             <SettingsPage
-              key={activeBusinessId || 'none'}
+              key={settingsKey}
               activeBusinessId={activeBusinessId}
               businesses={businesses}
               onBusinessSaved={handleBusinessSaved}
+              user={user}
+              onResendVerification={handleResendVerification}
+              resendingVerification={resendingVerification}
+              onLogoutAllDevices={handleLogoutAllDevices}
             />
           ) : (
             <>

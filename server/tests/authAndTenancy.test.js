@@ -9,13 +9,18 @@ process.env.JWT_SECRET =
 
 const { app } = require("../app");
 const User = require("../models/User");
+const RefreshSession = require("../models/RefreshSession");
 const Business = require("../models/Business");
 const Complaint = require("../models/Complaint");
 const {
+  ACCESS_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
   getJwtSecret,
   hashPassword,
   verifyPassword,
+  hashToken,
   signAuthToken,
+  parseCookies,
 } = require("../services/auth");
 
 function queryChain(value) {
@@ -34,6 +39,22 @@ function queryChain(value) {
     },
     lean: async () => value,
   };
+}
+
+function getCookieMap(headers) {
+  const raw = headers.get("set-cookie");
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const map = {};
+  for (const header of list) {
+    const first = header.split(";")[0];
+    const idx = first.indexOf("=");
+    if (idx > 0) {
+      map[first.slice(0, idx).trim()] = decodeURIComponent(
+        first.slice(idx + 1).trim()
+      );
+    }
+  }
+  return { list, map };
 }
 
 function invokeApp({ method = "GET", url, headers = {}, body }) {
@@ -129,6 +150,10 @@ test("auth helpers hash/verify passwords and require JWT_SECRET in production", 
   assert.notEqual(hash, "correct-horse-battery");
   assert.equal(await verifyPassword("correct-horse-battery", hash), true);
   assert.equal(await verifyPassword("wrong-password", hash), false);
+  assert.deepEqual(parseCookies("a=1; compliq_access=xyz%201"), {
+    a: "1",
+    compliq_access: "xyz 1",
+  });
 
   const prevEnv = process.env.NODE_ENV;
   const prevSecret = process.env.JWT_SECRET;
@@ -146,6 +171,8 @@ test("unauthenticated requests are rejected with 401 across all protected routes
   const fakeId = new mongoose.Types.ObjectId().toString();
   const protectedCalls = [
     ["GET", "/api/auth/me"],
+    ["POST", "/api/auth/logout-all"],
+    ["POST", "/api/auth/resend-verification"],
     ["GET", "/api/businesses"],
     ["POST", "/api/businesses"],
     ["GET", `/api/businesses/${fakeId}`],
@@ -153,8 +180,12 @@ test("unauthenticated requests are rejected with 401 across all protected routes
     ["GET", "/api/complaints"],
     ["POST", "/api/complaints"],
     ["POST", "/api/complaints/bulk"],
+    ["GET", "/api/complaints/bulk/jobs"],
+    ["GET", `/api/complaints/bulk/jobs/${fakeId}`],
+    ["POST", `/api/complaints/bulk/jobs/${fakeId}/cancel`],
     ["PATCH", `/api/complaints/${fakeId}/reply`],
     ["GET", "/api/stats"],
+    ["GET", "/api/stats/llm"],
   ];
 
   for (const [method, url] of protectedCalls) {
@@ -167,31 +198,52 @@ test("unauthenticated requests are rejected with 401 across all protected routes
   }
 });
 
-test("rejects tampered tokens and deleted users with 401", async (t) => {
+test("rejects tampered tokens, deleted users, and revoked tokenVersion with 401", async (t) => {
   const missingUserId = new mongoose.Types.ObjectId().toString();
-  const token = signAuthToken({ _id: missingUserId, role: "owner" });
+  const token = signAuthToken({
+    _id: missingUserId,
+    role: "owner",
+    tokenVersion: 0,
+  });
 
-  t.mock.method(User, "findById", () => queryChain(null));
+  let dbUser = null;
+  t.mock.method(User, "findById", () => queryChain(dbUser));
 
   const resDeleted = await invokeApp({
     method: "GET",
     url: "/api/auth/me",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Cookie: `${ACCESS_COOKIE_NAME}=${token}` },
   });
   assert.equal(resDeleted.status, 401);
+
+  dbUser = {
+    _id: missingUserId,
+    name: "Owner",
+    email: "owner@example.com",
+    role: "owner",
+    tokenVersion: 2,
+  };
+  const resRevoked = await invokeApp({
+    method: "GET",
+    url: "/api/auth/me",
+    headers: { Cookie: `${ACCESS_COOKIE_NAME}=${token}` },
+  });
+  assert.equal(resRevoked.status, 401);
 
   const resTampered = await invokeApp({
     method: "GET",
     url: "/api/auth/me",
-    headers: { Authorization: "Bearer invalid.jwt.token" },
+    headers: { Cookie: `${ACCESS_COOKIE_NAME}=invalid.jwt.token` },
   });
   assert.equal(resTampered.status, 401);
 });
 
-test("register, duplicate email conflict, login, and /api/auth/me", async (t) => {
+test("register, login, HttpOnly cookies, refresh rotation, reuse detection, logout, and logout-all", async (t) => {
   const userId = new mongoose.Types.ObjectId();
   const passwordHash = await hashPassword("supersecret123");
   let existsResult = null;
+  let tokenVersion = 0;
+  const sessions = new Map();
 
   t.mock.method(User, "exists", async () => existsResult);
   t.mock.method(User, "create", async (data) => ({
@@ -199,6 +251,8 @@ test("register, duplicate email conflict, login, and /api/auth/me", async (t) =>
     name: data.name,
     email: data.email,
     role: data.role,
+    emailVerified: data.emailVerified,
+    tokenVersion: 0,
     passwordHash: data.passwordHash,
   }));
   t.mock.method(User, "findOne", () => ({
@@ -207,6 +261,8 @@ test("register, duplicate email conflict, login, and /api/auth/me", async (t) =>
       name: "Maya",
       email: "maya@example.com",
       role: "owner",
+      emailVerified: false,
+      tokenVersion,
       passwordHash,
     }),
   }));
@@ -216,9 +272,59 @@ test("register, duplicate email conflict, login, and /api/auth/me", async (t) =>
       name: "Maya",
       email: "maya@example.com",
       role: "owner",
+      emailVerified: false,
+      tokenVersion,
     })
   );
+  t.mock.method(User, "findByIdAndUpdate", async (_id, update) => {
+    if (update.$inc?.tokenVersion) tokenVersion += update.$inc.tokenVersion;
+    return { _id: userId, tokenVersion };
+  });
 
+  t.mock.method(RefreshSession, "create", async (doc) => {
+    const record = {
+      _id: new mongoose.Types.ObjectId(),
+      ...doc,
+      revokedAt: null,
+      replacedByTokenHash: null,
+    };
+    sessions.set(record.tokenHash, record);
+    return record;
+  });
+  t.mock.method(RefreshSession, "findOne", (filter) =>
+    queryChain(sessions.get(filter.tokenHash) || null)
+  );
+  t.mock.method(RefreshSession, "findOneAndUpdate", (filter, update) => {
+    for (const record of sessions.values()) {
+      if (
+        String(record._id) === String(filter._id) &&
+        record.revokedAt === null
+      ) {
+        Object.assign(record, update.$set);
+        return queryChain(record);
+      }
+    }
+    return queryChain(null);
+  });
+  t.mock.method(RefreshSession, "updateOne", async (filter, update) => {
+    const record = sessions.get(filter.tokenHash);
+    if (record && (!("revokedAt" in filter) || record.revokedAt === filter.revokedAt)) {
+      Object.assign(record, update.$set);
+    }
+    return { modifiedCount: record ? 1 : 0 };
+  });
+  t.mock.method(RefreshSession, "updateMany", async (filter, update) => {
+    let count = 0;
+    for (const record of sessions.values()) {
+      if (String(record.user) === String(filter.user) && record.revokedAt === null) {
+        Object.assign(record, update.$set);
+        count += 1;
+      }
+    }
+    return { modifiedCount: count };
+  });
+
+  // 1. Register issues HttpOnly cookies and does not expose JWT in JSON body
   const regRes = await invokeApp({
     method: "POST",
     url: "/api/auth/register",
@@ -229,10 +335,15 @@ test("register, duplicate email conflict, login, and /api/auth/me", async (t) =>
     },
   });
   assert.equal(regRes.status, 201);
-  assert.equal(typeof regRes.body.token, "string");
+  assert.equal(regRes.body.token, undefined);
   assert.equal(regRes.body.user.email, "maya@example.com");
-  assert.equal(regRes.body.user.passwordHash, undefined);
+  assert.equal(regRes.body.user.emailVerified, false);
+  const regCookies = getCookieMap(regRes.headers);
+  assert.ok(regCookies.map[ACCESS_COOKIE_NAME]);
+  assert.ok(regCookies.map[REFRESH_COOKIE_NAME]);
+  assert.ok(regCookies.list.every((cookie) => cookie.includes("HttpOnly")));
 
+  // 2. Duplicate registration returns 409
   existsResult = { _id: userId };
   const dupRes = await invokeApp({
     method: "POST",
@@ -245,33 +356,219 @@ test("register, duplicate email conflict, login, and /api/auth/me", async (t) =>
   });
   assert.equal(dupRes.status, 409);
 
+  // 3. Invalid login returns 401, valid login issues HttpOnly cookies
   const badLogin = await invokeApp({
     method: "POST",
     url: "/api/auth/login",
-    body: {
-      email: "maya@example.com",
-      password: "wrong-password",
-    },
+    body: { email: "maya@example.com", password: "wrong-password" },
   });
   assert.equal(badLogin.status, 401);
 
   const goodLogin = await invokeApp({
     method: "POST",
     url: "/api/auth/login",
-    body: {
-      email: "maya@example.com",
-      password: "supersecret123",
-    },
+    body: { email: "maya@example.com", password: "supersecret123" },
   });
   assert.equal(goodLogin.status, 200);
+  assert.equal(goodLogin.body.token, undefined);
+  const loginCookies = getCookieMap(goodLogin.headers);
+  const firstAccess = loginCookies.map[ACCESS_COOKIE_NAME];
+  const firstRefresh = loginCookies.map[REFRESH_COOKIE_NAME];
+  assert.ok(firstAccess && firstRefresh);
 
+  // 4. /api/auth/me works with HttpOnly cookie
   const meRes = await invokeApp({
     method: "GET",
     url: "/api/auth/me",
-    headers: { Authorization: `Bearer ${goodLogin.body.token}` },
+    headers: { Cookie: `${ACCESS_COOKIE_NAME}=${firstAccess}` },
   });
   assert.equal(meRes.status, 200);
   assert.equal(meRes.body.user.id, String(userId));
+
+  // 5. Refresh rotates token
+  const refreshRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/refresh",
+    headers: { Cookie: `${REFRESH_COOKIE_NAME}=${firstRefresh}` },
+  });
+  assert.equal(refreshRes.status, 200);
+  const rotatedCookies = getCookieMap(refreshRes.headers);
+  const secondAccess = rotatedCookies.map[ACCESS_COOKIE_NAME];
+  const secondRefresh = rotatedCookies.map[REFRESH_COOKIE_NAME];
+  assert.ok(secondRefresh && secondRefresh !== firstRefresh);
+
+  // 6. Replaying revoked refresh token triggers reuse detection and invalidates all sessions
+  const reuseRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/refresh",
+    headers: { Cookie: `${REFRESH_COOKIE_NAME}=${firstRefresh}` },
+  });
+  assert.equal(reuseRes.status, 401);
+  assert.equal(tokenVersion, 1);
+  const staleAccessRes = await invokeApp({
+    method: "GET",
+    url: "/api/auth/me",
+    headers: { Cookie: `${ACCESS_COOKIE_NAME}=${secondAccess}` },
+  });
+  assert.equal(staleAccessRes.status, 401);
+
+  // 7. Re-login, logout revokes session and clears cookies
+  const reLogin = await invokeApp({
+    method: "POST",
+    url: "/api/auth/login",
+    body: { email: "maya@example.com", password: "supersecret123" },
+  });
+  const reCookies = getCookieMap(reLogin.headers);
+  const logoutRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/logout",
+    headers: { Cookie: `${REFRESH_COOKIE_NAME}=${reCookies.map[REFRESH_COOKIE_NAME]}` },
+  });
+  assert.equal(logoutRes.status, 200);
+  assert.equal(
+    sessions.get(hashToken(reCookies.map[REFRESH_COOKIE_NAME])).revokedAt !== null,
+    true
+  );
+  const clearedCookies = getCookieMap(logoutRes.headers);
+  assert.ok(clearedCookies.list.every((cookie) => cookie.includes("Max-Age=0")));
+
+  // 8. logout-all revokes all active sessions and increments tokenVersion
+  const multiLogin = await invokeApp({
+    method: "POST",
+    url: "/api/auth/login",
+    body: { email: "maya@example.com", password: "supersecret123" },
+  });
+  const multiCookies = getCookieMap(multiLogin.headers);
+  const prevVersion = tokenVersion;
+  const logoutAllRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/logout-all",
+    headers: { Cookie: `${ACCESS_COOKIE_NAME}=${multiCookies.map[ACCESS_COOKIE_NAME]}` },
+  });
+  assert.equal(logoutAllRes.status, 200);
+  assert.equal(tokenVersion, prevVersion + 1);
+});
+
+test("email verification, forgot password anti-enumeration, reset password, and CSRF origin check", async (t) => {
+  const userId = new mongoose.Types.ObjectId();
+  let storedResetHash = null;
+  let storedVerifyHash = null;
+  let tokenVersion = 0;
+  let revokedAll = false;
+
+  t.mock.method(User, "findOne", (filter) =>
+    queryChain(
+      filter.email === "maya@example.com"
+        ? { _id: userId, name: "Maya", email: "maya@example.com" }
+        : null
+    )
+  );
+  t.mock.method(User, "findByIdAndUpdate", async (_id, update) => {
+    if (update.$set?.passwordResetTokenHash) {
+      storedResetHash = update.$set.passwordResetTokenHash;
+    }
+    if (update.$set?.emailVerificationTokenHash) {
+      storedVerifyHash = update.$set.emailVerificationTokenHash;
+    }
+    return { _id: userId };
+  });
+  t.mock.method(User, "findOneAndUpdate", (filter, update) => {
+    if (
+      filter.emailVerificationTokenHash &&
+      filter.emailVerificationTokenHash === storedVerifyHash
+    ) {
+      storedVerifyHash = null;
+      return queryChain({
+        _id: userId,
+        name: "Maya",
+        email: "maya@example.com",
+        role: "owner",
+        emailVerified: true,
+      });
+    }
+    if (
+      filter.passwordResetTokenHash &&
+      filter.passwordResetTokenHash === storedResetHash
+    ) {
+      storedResetHash = null;
+      if (update.$inc?.tokenVersion) tokenVersion += update.$inc.tokenVersion;
+      return queryChain({
+        _id: userId,
+        name: "Maya",
+        email: "maya@example.com",
+        role: "owner",
+        tokenVersion,
+      });
+    }
+    return queryChain(null);
+  });
+  t.mock.method(RefreshSession, "updateMany", async () => {
+    revokedAll = true;
+    return { modifiedCount: 1 };
+  });
+
+  // CSRF origin rejection on state-changing request
+  const csrfRes = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    headers: { Origin: "https://evil.example.com" },
+    body: { email: "maya@example.com" },
+  });
+  assert.equal(csrfRes.status, 403);
+
+  // Forgot password returns identical 200 message for unknown & known emails
+  const unknownForgot = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "nobody@example.com" },
+  });
+  const knownForgot = await invokeApp({
+    method: "POST",
+    url: "/api/auth/forgot-password",
+    body: { email: "maya@example.com" },
+  });
+  assert.equal(unknownForgot.status, 200);
+  assert.equal(knownForgot.status, 200);
+  assert.equal(unknownForgot.body.message, knownForgot.body.message);
+  assert.ok(storedResetHash);
+
+  // Reset password rejects invalid token, accepts matching token and revokes sessions
+  const badReset = await invokeApp({
+    method: "POST",
+    url: "/api/auth/reset-password",
+    body: { token: "x".repeat(32), password: "newstrongpassword1" },
+  });
+  assert.equal(badReset.status, 400);
+
+  const rawResetToken = "a".repeat(32);
+  storedResetHash = hashToken(rawResetToken);
+  const goodReset = await invokeApp({
+    method: "POST",
+    url: "/api/auth/reset-password",
+    body: { token: rawResetToken, password: "newstrongpassword1" },
+  });
+  assert.equal(goodReset.status, 200);
+  assert.equal(tokenVersion, 1);
+  assert.equal(revokedAll, true);
+  assert.equal(storedResetHash, null);
+
+  // Email verification accepts valid token once and rejects invalid/replayed token
+  const rawVerifyToken = "v".repeat(32);
+  storedVerifyHash = hashToken(rawVerifyToken);
+  const verifyOk = await invokeApp({
+    method: "POST",
+    url: "/api/auth/verify-email",
+    body: { token: rawVerifyToken },
+  });
+  assert.equal(verifyOk.status, 200);
+  assert.equal(verifyOk.body.user.emailVerified, true);
+
+  const verifyReplay = await invokeApp({
+    method: "POST",
+    url: "/api/auth/verify-email",
+    body: { token: rawVerifyToken },
+  });
+  assert.equal(verifyReplay.status, 400);
 });
 
 test("enforces tenant ownership on businesses, complaints, replies, and stats", async (t) => {
@@ -280,7 +577,7 @@ test("enforces tenant ownership on businesses, complaints, replies, and stats", 
   const bizBId = new mongoose.Types.ObjectId();
   const complaintBId = new mongoose.Types.ObjectId();
 
-  const tokenA = signAuthToken({ _id: userAId, role: "owner" });
+  const tokenA = signAuthToken({ _id: userAId, role: "owner", tokenVersion: 0 });
 
   t.mock.method(User, "findById", (id) => {
     if (String(id) === String(userAId)) {
@@ -289,6 +586,7 @@ test("enforces tenant ownership on businesses, complaints, replies, and stats", 
         name: "Owner A",
         email: "a@example.com",
         role: "owner",
+        tokenVersion: 0,
       });
     }
     return queryChain(null);

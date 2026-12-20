@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { logger } = require("./services/logger");
 
 async function connectDB() {
   const uri = process.env.MONGODB_URI;
@@ -8,7 +9,7 @@ async function connectDB() {
   }
 
   await mongoose.connect(uri);
-  console.log(`MongoDB connected to database: ${mongoose.connection.name}`);
+  logger.info({ database: mongoose.connection.name }, "db.connected");
 }
 
 module.exports = connectDB;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   HEALTH_URL,
   getRequestErrorMessage,
+  isBulkImportJob,
   isBusiness,
   isComplaint,
   isDashboardStats,
@@ -25,8 +26,24 @@ test('derives HEALTH_URL cleanly from API_BASE_URL', () => {
 
 test('validates user, business, complaint, pagination, and stats shapes', () => {
   assert.equal(
-    isUser({ id: '1', name: 'Maya', email: 'maya@example.com', role: 'owner' }),
+    isUser({
+      id: '1',
+      name: 'Maya',
+      email: 'maya@example.com',
+      role: 'owner',
+      emailVerified: true,
+    }),
     true,
+  )
+  assert.equal(
+    isUser({
+      id: '1',
+      name: 'Maya',
+      email: 'maya@example.com',
+      role: 'owner',
+      emailVerified: 'yes',
+    }),
+    false,
   )
   assert.equal(isUser({ id: '1', name: 'Maya' }), false)
 
@@ -77,6 +94,31 @@ test('validates user, business, complaint, pagination, and stats shapes', () => 
     true,
   )
   assert.equal(isDashboardStats({ total: -1 }), false)
+
+  assert.equal(
+    isBulkImportJob({
+      id: 'j1',
+      status: 'processing',
+      total: 10,
+      processed: 4,
+      succeeded: 3,
+      failed: 1,
+      results: [],
+    }),
+    true,
+  )
+  assert.equal(
+    isBulkImportJob({
+      id: 'j1',
+      status: 'unknown',
+      total: 10,
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      results: [],
+    }),
+    false,
+  )
 })
 
 test('formats dates, titles, and request error messages', () => {

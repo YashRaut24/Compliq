@@ -3,7 +3,7 @@ const { parse } = require("csv-parse/sync");
 const REQUIRED_HEADERS = ["businessId", "message", "source"];
 const OPTIONAL_HEADERS = ["customerContact"];
 const ALLOWED_HEADERS = [...REQUIRED_HEADERS, ...OPTIONAL_HEADERS];
-const MAX_ROWS = 10;
+const MAX_ROWS = 100;
 
 function parseComplaintCsv(buffer) {
   const records = parse(buffer, {
@@ -50,4 +50,4 @@ function parseComplaintCsv(buffer) {
   );
 }
 
-module.exports = { parseComplaintCsv };
+module.exports = { parseComplaintCsv, MAX_ROWS };

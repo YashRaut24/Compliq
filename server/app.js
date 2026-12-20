@@ -7,6 +7,8 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const mongoose = require("mongoose");
 const multer = require("multer");
+const swaggerUi = require("swagger-ui-express");
+const openApiSpec = require("./openapi");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -15,7 +17,13 @@ const complaintRoutes = require("./routes/complaintRoutes");
 const statsRoutes = require("./routes/statsRoutes");
 const businessRoutes = require("./routes/businessRoutes");
 const { requireAuth } = require("./middleware/authMiddleware");
+const { requestContextMiddleware } = require("./middleware/requestContext");
 const { getJwtSecret } = require("./services/auth");
+const { recoverPendingBulkJobs } = require("./services/bulkImportQueue");
+const { logger } = require("./services/logger");
+const { initSentry, captureException } = require("./services/sentry");
+
+initSentry();
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
   .split(",")
@@ -41,8 +49,9 @@ function isAllowedOrigin(origin) {
   const normalizedOrigin = origin.trim().replace(/\/+$/, "");
   const allowed = originMatchers.some((matches) => matches(normalizedOrigin));
   if (!allowed) {
-    console.warn(
-      `CORS blocked origin "${normalizedOrigin}". Allowed CLIENT_ORIGIN: ${allowedOrigins.join(", ")}`
+    logger.warn(
+      { origin: normalizedOrigin, allowedOrigins },
+      "cors.origin_blocked"
     );
   }
   return allowed;
@@ -74,6 +83,7 @@ const aiComplaintLimiter = rateLimit({
 });
 
 app.set("trust proxy", 1);
+app.use(requestContextMiddleware);
 app.use(helmet());
 app.use(express.json({ limit: "100kb" }));
 app.use(
@@ -81,12 +91,44 @@ app.use(
     origin(origin, callback) {
       return callback(null, isAllowedOrigin(origin));
     },
+    credentials: true,
   })
 );
 
-app.use("/api", apiLimiter);
+function rejectDisallowedStateChangingOrigin(req, res, next) {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    return next();
+  }
+  const origin = req.headers.origin;
+  if (origin && !isAllowedOrigin(origin)) {
+    return res.status(403).json({ message: "Origin not allowed" });
+  }
+  return next();
+}
+
+app.get("/api-docs.json", (_req, res) => {
+  res.status(200).json(openApiSpec);
+});
+
+app.use(
+  "/api-docs",
+  (_req, res, next) => {
+    res.removeHeader("Content-Security-Policy");
+    next();
+  },
+  swaggerUi.serve,
+  swaggerUi.setup(openApiSpec, {
+    customSiteTitle: "Compliq API Docs",
+  })
+);
+
+app.use("/api", apiLimiter, rejectDisallowedStateChangingOrigin);
 app.post("/api/auth/login", authLimiter);
 app.post("/api/auth/register", authLimiter);
+app.post("/api/auth/forgot-password", authLimiter);
+app.post("/api/auth/reset-password", authLimiter);
+app.post("/api/auth/verify-email", authLimiter);
+app.post("/api/auth/resend-verification", authLimiter);
 app.use("/api/auth", authRoutes);
 
 app.use("/api/complaints", requireAuth);
@@ -114,8 +156,12 @@ app.use((err, _req, res, _next) => {
     return res.status(400).json({ message: "Invalid JSON payload" });
   }
 
-  console.error("Unhandled server error:", err);
-  return res.status(500).json({ message: "Internal server error" });
+  logger.error({ err, requestId: _req.id }, "http.unhandled_error");
+  captureException(err, { requestId: _req.id, tags: { area: "express" } });
+  return res.status(500).json({
+    message: "Internal server error",
+    requestId: _req.id,
+  });
 });
 
 async function startServer() {
@@ -125,18 +171,24 @@ async function startServer() {
       throw new Error("MONGODB_URI is not set");
     }
 
+    await connectDB();
+    const recovered = await recoverPendingBulkJobs();
+    if (recovered > 0) {
+      logger.info({ recovered }, "bulk_queue.recovered");
+    }
+
     const server = await new Promise((resolve, reject) => {
       const instance = app.listen(port, "0.0.0.0", () => {
-        console.log(`Server listening on 0.0.0.0:${port}`);
+        logger.info({ host: "0.0.0.0", port }, "server.listening");
         resolve(instance);
       });
       instance.once("error", reject);
     });
 
-    await connectDB();
     return server;
   } catch (error) {
-    console.error("Failed to start server:", error.message);
+    logger.fatal({ err: error }, "server.start_failed");
+    captureException(error, { tags: { area: "startup" } });
     process.exit(1);
   }
 }

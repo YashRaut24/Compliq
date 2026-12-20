@@ -8,6 +8,7 @@ const {
 } = require("../analysis");
 const checkReplySafety = require("./replySafety");
 const { findOwnedBusiness } = require("./tenantScope");
+const { runWithRequestContext } = require("./logger");
 
 const ComplaintInputSchema = z.strictObject({
   businessId: z
@@ -89,12 +90,18 @@ async function processComplaint(input, ownerId) {
       : DEFAULT_REFUND_POLICY;
 
   // analyzeComplaint drafts the reply and validates the model output with Zod.
-  const analysis = await analyzeComplaint(normalizedMessage, refundPolicy);
-  const safeReplyDraft = await resolveSafeReplyDraft({
-    message: normalizedMessage,
-    refundPolicy,
-    analysis,
-  });
+  const { analysis, safeReplyDraft } = await runWithRequestContext(
+    { userId: String(ownerId), businessId: String(business._id) },
+    async () => {
+      const result = await analyzeComplaint(normalizedMessage, refundPolicy);
+      const reply = await resolveSafeReplyDraft({
+        message: normalizedMessage,
+        refundPolicy,
+        analysis: result,
+      });
+      return { analysis: result, safeReplyDraft: reply };
+    }
+  );
 
   return Complaint.create({
     business: business._id,

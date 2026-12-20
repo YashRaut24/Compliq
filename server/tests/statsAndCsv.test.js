@@ -14,6 +14,7 @@ function loadFreshAppWithMockedLlm(mockGenerateText) {
     "../app",
     "../routes/complaintRoutes",
     "../controllers/complaintController",
+    "../services/bulkImportQueue",
     "../services/complaintPipeline",
     "../analysis",
   ]) {
@@ -32,7 +33,11 @@ const { app } = require("../app");
 const User = require("../models/User");
 const Business = require("../models/Business");
 const Complaint = require("../models/Complaint");
+const BulkImportJob = require("../models/BulkImportJob");
+const LlmUsageEvent = require("../models/LlmUsageEvent");
 const { parseComplaintCsv } = require("../services/complaintCsv");
+const { estimateLlmCostUsd } = require("../services/llmTelemetry");
+const { resolveRequestId } = require("../middleware/requestContext");
 const { signAuthToken } = require("../services/auth");
 
 function queryChain(value) {
@@ -41,6 +46,9 @@ function queryChain(value) {
       return this;
     },
     sort() {
+      return this;
+    },
+    limit() {
       return this;
     },
     lean: async () => value,
@@ -153,13 +161,13 @@ test("parseComplaintCsv validates headers, row limits, BOM, and quoted fields", 
     /headers must be exactly/
   );
 
-  const elevenRows = [
+  const tooManyRows = [
     "businessId,message,source",
-    ...Array.from({ length: 11 }, (_, i) => `biz1,msg ${i},email`),
+    ...Array.from({ length: 101 }, (_, i) => `biz1,msg ${i},email`),
   ].join("\n");
   assert.throws(
-    () => parseComplaintCsv(Buffer.from(elevenRows, "utf8")),
-    /more than 10 complaints/
+    () => parseComplaintCsv(Buffer.from(tooManyRows, "utf8")),
+    /more than 100 complaints/
   );
 
   const bomCsv =
@@ -314,6 +322,7 @@ test("POST /api/complaints and /api/complaints/bulk surface upstream 429/502 and
       "../app",
       "../routes/complaintRoutes",
       "../controllers/complaintController",
+      "../services/bulkImportQueue",
       "../services/complaintPipeline",
       "../analysis",
     ]) {
@@ -340,6 +349,69 @@ test("POST /api/complaints and /api/complaints/bulk surface upstream 429/502 and
     ...doc,
   }));
 
+  const jobs = new Map();
+  t.mock.method(BulkImportJob, "create", async (doc) => {
+    const job = {
+      _id: new mongoose.Types.ObjectId(),
+      ...doc,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    jobs.set(String(job._id), job);
+    return job;
+  });
+  t.mock.method(BulkImportJob, "find", (filter) =>
+    queryChain(
+      Array.from(jobs.values()).filter(
+        (job) => String(job.owner) === String(filter.owner)
+      )
+    )
+  );
+  t.mock.method(BulkImportJob, "findById", (id) =>
+    queryChain(jobs.get(String(id)) || null)
+  );
+  t.mock.method(BulkImportJob, "findOne", (filter) => {
+    const job = jobs.get(String(filter._id));
+    if (!job || String(job.owner) !== String(filter.owner)) {
+      return queryChain(null);
+    }
+    return queryChain(job);
+  });
+  t.mock.method(BulkImportJob, "findOneAndUpdate", (filter, update) => {
+    const job = jobs.get(String(filter._id));
+    if (!job) return queryChain(null);
+    if (filter.owner && String(job.owner) !== String(filter.owner)) {
+      return queryChain(null);
+    }
+    if (typeof filter.status === "string" && job.status !== filter.status) {
+      return queryChain(null);
+    }
+    if (filter.status?.$in && !filter.status.$in.includes(job.status)) {
+      return queryChain(null);
+    }
+    Object.assign(job, update.$set);
+    return queryChain(job);
+  });
+  t.mock.method(BulkImportJob, "findByIdAndUpdate", (id, update) => {
+    const job = jobs.get(String(id));
+    if (!job) return queryChain(null);
+    Object.assign(job, update.$set);
+    return queryChain(job);
+  });
+  t.mock.method(BulkImportJob, "updateOne", async (filter, update) => {
+    const job = jobs.get(String(filter._id));
+    if (!job) return { modifiedCount: 0 };
+    if (update.$inc) {
+      for (const [key, delta] of Object.entries(update.$inc)) {
+        job[key] = (job[key] || 0) + delta;
+      }
+    }
+    if (update.$push?.results) {
+      job.results = [...(job.results || []), update.$push.results];
+    }
+    return { modifiedCount: 1 };
+  });
+
   // 1. Single complaint surfaces upstream 429 cleanly
   const rateLimitRes = await invokeApp(mockedApp, {
     method: "POST",
@@ -349,7 +421,7 @@ test("POST /api/complaints and /api/complaints/bulk surface upstream 429/502 and
   });
   assert.equal(rateLimitRes.status, 429);
 
-  // 2. Bulk CSV partial success across valid row, foreign business row, and upstream 503 row
+  // 2. Bulk CSV returns 202 Accepted immediately and processes in background
   const csvBody = [
     "businessId,message,source",
     `${bizId},"Package arrived late",email`,
@@ -377,15 +449,72 @@ test("POST /api/complaints and /api/complaints/bulk surface upstream 429/502 and
     body: multipartBody,
   });
 
-  assert.equal(bulkRes.status, 200);
-  assert.equal(bulkRes.body.total, 3);
-  assert.equal(bulkRes.body.succeeded, 1);
-  assert.equal(bulkRes.body.failed, 2);
-  assert.equal(bulkRes.body.results[0].success, true);
-  assert.equal(bulkRes.body.results[1].success, false);
-  assert.equal(bulkRes.body.results[1].error, "Business not found");
-  assert.equal(bulkRes.body.results[2].success, false);
-  assert.equal(bulkRes.body.results[2].error, "AI service timed out.");
+  assert.equal(bulkRes.status, 202);
+  assert.equal(bulkRes.body.job.status, "queued");
+  assert.equal(bulkRes.body.job.total, 3);
+  assert.equal(bulkRes.body.job.rows, undefined);
+
+  // Wait for the background worker tick to finish processing the queued job
+  const jobId = bulkRes.body.job.id;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const job = jobs.get(jobId);
+    if (job && !["queued", "processing"].includes(job.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  const pollRes = await invokeApp(mockedApp, {
+    method: "GET",
+    url: `/api/complaints/bulk/jobs/${jobId}`,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  assert.equal(pollRes.status, 200);
+  assert.equal(pollRes.body.job.status, "completed_with_errors");
+  assert.equal(pollRes.body.job.processed, 3);
+  assert.equal(pollRes.body.job.succeeded, 1);
+  assert.equal(pollRes.body.job.failed, 2);
+  assert.equal(pollRes.body.job.results[0].success, true);
+  assert.equal(pollRes.body.job.results[1].success, false);
+  assert.equal(pollRes.body.job.results[1].error, "Business not found");
+  assert.equal(pollRes.body.job.results[2].success, false);
+  assert.equal(pollRes.body.job.results[2].error, "AI service timed out.");
+
+  const listRes = await invokeApp(mockedApp, {
+    method: "GET",
+    url: "/api/complaints/bulk/jobs",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.body.jobs.length, 1);
+
+  const cancelFinished = await invokeApp(mockedApp, {
+    method: "POST",
+    url: `/api/complaints/bulk/jobs/${jobId}/cancel`,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(cancelFinished.status, 409);
+
+  // Cancel a queued job cleanly
+  const queuedId = new mongoose.Types.ObjectId();
+  jobs.set(String(queuedId), {
+    _id: queuedId,
+    owner: userId,
+    filename: "queued.csv",
+    status: "queued",
+    total: 5,
+    processed: 0,
+    succeeded: 0,
+    failed: 0,
+    rows: [],
+    results: [],
+  });
+  const cancelRes = await invokeApp(mockedApp, {
+    method: "POST",
+    url: `/api/complaints/bulk/jobs/${queuedId}/cancel`,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.body.job.status, "cancelled");
 });
 
 test("CORS origin matcher supports exact and single-label wildcard origins without matching foreign hosts", async () => {
@@ -413,4 +542,92 @@ test("CORS origin matcher supports exact and single-label wildcard origins witho
     preflight.headers.get("access-control-allow-origin"),
     "http://localhost:5173"
   );
+});
+
+test("request IDs echo safely and GET /api/stats/llm aggregates token, latency, and cost metrics", async (t) => {
+  const userId = new mongoose.Types.ObjectId();
+  const bizId = new mongoose.Types.ObjectId();
+  const token = signAuthToken({ _id: userId, role: "owner", tokenVersion: 0 });
+
+  assert.equal(resolveRequestId("req_abc12345"), "req_abc12345");
+  assert.notEqual(resolveRequestId("bad id with spaces"), "bad id with spaces");
+
+  assert.equal(estimateLlmCostUsd("llama-3.3-70b-versatile", 1000, 500), 0.000985);
+
+  t.mock.method(User, "findById", () =>
+    queryChain({
+      _id: userId,
+      name: "Owner",
+      email: "owner@example.com",
+      role: "owner",
+      tokenVersion: 0,
+    })
+  );
+  t.mock.method(Business, "find", () => ({
+    distinct: async () => [bizId],
+  }));
+  t.mock.method(Business, "findOne", () =>
+    queryChain({ _id: bizId, owner: userId })
+  );
+  t.mock.method(LlmUsageEvent, "aggregate", async () => [
+    {
+      overview: [
+        {
+          _id: null,
+          totalCalls: 4,
+          successCalls: 3,
+          errorCalls: 1,
+          promptTokens: 2000,
+          completionTokens: 400,
+          totalTokens: 2400,
+          estimatedCostUsd: 0.001496,
+          avgLatencyMs: 312.456,
+        },
+      ],
+      byModel: [
+        {
+          _id: "llama-3.3-70b-versatile",
+          calls: 4,
+          totalTokens: 2400,
+          estimatedCostUsd: 0.001496,
+          avgLatencyMs: 312.456,
+        },
+      ],
+      byOperation: [
+        {
+          _id: "analyze_complaint",
+          calls: 4,
+          totalTokens: 2400,
+          estimatedCostUsd: 0.001496,
+          avgLatencyMs: 312.456,
+        },
+      ],
+    },
+  ]);
+
+  const res = await invokeApp(app, {
+    method: "GET",
+    url: `/api/stats/llm?businessId=${bizId}&days=7`,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "X-Request-Id": "trace_test_001",
+    },
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-request-id"), "trace_test_001");
+  assert.equal(res.body.days, 7);
+  assert.equal(res.body.totalCalls, 4);
+  assert.equal(res.body.totalTokens, 2400);
+  assert.equal(res.body.avgLatencyMs, 312.46);
+  assert.equal(res.body.byModel[0].model, "llama-3.3-70b-versatile");
+
+  const docsRes = await invokeApp(app, {
+    method: "GET",
+    url: "/api-docs.json",
+  });
+  assert.equal(docsRes.status, 200);
+  assert.equal(docsRes.body.openapi, "3.0.3");
+  assert.ok(docsRes.body.paths["/api/complaints/bulk"]);
+  assert.ok(docsRes.body.paths["/api/stats/llm"]);
 });

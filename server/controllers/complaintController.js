@@ -2,13 +2,20 @@ const { z, ZodError } = require("zod");
 const mongoose = require("mongoose");
 const Business = require("../models/Business");
 const Complaint = require("../models/Complaint");
+const BulkImportJob = require("../models/BulkImportJob");
 const { processComplaint } = require("../services/complaintPipeline");
 const { parseComplaintCsv } = require("../services/complaintCsv");
+const {
+  serializeBulkJob,
+  enqueueBulkJob,
+} = require("../services/bulkImportQueue");
 const checkReplySafety = require("../services/replySafety");
 const {
   getOwnedBusinessIds,
   resolveTenantBusinessIds,
 } = require("../services/tenantScope");
+const { logger } = require("../services/logger");
+const { captureException } = require("../services/sentry");
 
 const ComplaintFiltersSchema = z.strictObject({
   businessId: z
@@ -128,7 +135,8 @@ exports.getComplaints = async (req, res) => {
       return res.status(error.statusCode).json({ message: error.message });
     }
 
-    console.error("Failed to fetch complaints:", error);
+    logger.error({ err: error }, "complaints.list_failed");
+    captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to fetch complaints" });
   }
 };
@@ -147,7 +155,8 @@ exports.createComplaint = async (req, res) => {
 
     const statusCode = error.statusCode || 500;
     if (statusCode === 500) {
-      console.error("Failed to process complaint:", error);
+      logger.error({ err: error }, "complaints.create_failed");
+      captureException(error, { tags: { area: "complaints" } });
     }
 
     res.status(statusCode).json({
@@ -193,7 +202,8 @@ exports.updateComplaint = async (req, res) => {
 
     res.status(200).json({ complaint });
   } catch (error) {
-    console.error("Failed to update complaint:", error);
+    logger.error({ err: error }, "complaints.update_failed");
+    captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to update complaint" });
   }
 };
@@ -220,7 +230,8 @@ exports.deleteComplaint = async (req, res) => {
 
     res.status(200).json({ deletedId: String(deleted._id) });
   } catch (error) {
-    console.error("Failed to delete complaint:", error);
+    logger.error({ err: error }, "complaints.delete_failed");
+    captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to delete complaint" });
   }
 };
@@ -292,7 +303,8 @@ exports.updateComplaintReply = async (req, res) => {
 
     res.status(200).json({ complaint });
   } catch (error) {
-    console.error("Failed to update complaint reply:", error);
+    logger.error({ err: error }, "complaints.reply_update_failed");
+    captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to update reply draft" });
   }
 };
@@ -342,7 +354,8 @@ exports.approveComplaintReply = async (req, res) => {
 
     res.status(200).json({ complaint });
   } catch (error) {
-    console.error("Failed to approve complaint reply:", error);
+    logger.error({ err: error }, "complaints.reply_approve_failed");
+    captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to approve reply draft" });
   }
 };
@@ -419,7 +432,8 @@ exports.sendComplaintReply = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Failed to send complaint reply:", error);
+    logger.error({ err: error }, "complaints.reply_send_failed");
+    captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to record sent reply" });
   }
 };
@@ -439,48 +453,130 @@ exports.uploadComplaints = async (req, res) => {
     });
   }
 
-  const results = [];
-  let succeeded = 0;
+  try {
+    const job = await BulkImportJob.create({
+      owner: req.user.id,
+      filename: String(req.file.originalname || "complaints.csv").slice(0, 255),
+      status: "queued",
+      total: rows.length,
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      rows: rows.map((row, index) => ({
+        row: index + 2, // Row 1 contains the CSV headers.
+        businessId: row.businessId,
+        message: row.message,
+        source: row.source,
+        customerContact: row.customerContact,
+      })),
+      results: [],
+    });
 
-  for (const [index, row] of rows.entries()) {
-    const rowNumber = index + 2; // Row 1 contains the CSV headers.
+    enqueueBulkJob(job._id);
 
-    try {
-      const complaint = await processComplaint(row, req.user.id);
-      succeeded += 1;
+    return res.status(202).json({
+      job: serializeBulkJob(job),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.bulk_enqueue_failed");
+    captureException(error, { tags: { area: "bulk-import" } });
+    return res.status(500).json({ message: "Failed to queue CSV import" });
+  }
+};
 
-      results.push({
-        row: rowNumber,
-        success: true,
-        complaintId: complaint._id,
-      });
-    } catch (error) {
-      const validationMessage =
-        error instanceof ZodError
-          ? error.issues.map((issue) => issue.message).join("; ")
-          : null;
+exports.getBulkImportJobs = async (req, res) => {
+  try {
+    const jobs = await BulkImportJob.find({ owner: req.user.id })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
 
-      const expectedFailure =
-        error instanceof ZodError ||
-        [404, 429, 502, 503].includes(error.statusCode);
+    return res.status(200).json({
+      jobs: jobs.map(serializeBulkJob),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.bulk_list_failed");
+    captureException(error, { tags: { area: "bulk-import" } });
+    return res.status(500).json({ message: "Failed to load bulk import jobs" });
+  }
+};
 
-      if (!expectedFailure) {
-        console.error(`Failed to process CSV row ${rowNumber}:`, error);
-      }
-
-      results.push({
-        row: rowNumber,
-        success: false,
-        error: validationMessage ||
-          (expectedFailure ? error.message : "Failed to process complaint"),
-      });
-    }
+exports.getBulkImportJob = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.jobId)) {
+    return res.status(400).json({ message: "Invalid job ID" });
   }
 
-  res.status(200).json({
-    total: rows.length,
-    succeeded,
-    failed: rows.length - succeeded,
-    results,
-  });
+  try {
+    const job = await BulkImportJob.findOne({
+      _id: req.params.jobId,
+      owner: req.user.id,
+    }).lean();
+
+    if (!job) {
+      return res.status(404).json({ message: "Bulk import job not found" });
+    }
+
+    return res.status(200).json({
+      job: serializeBulkJob(job),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.bulk_get_failed");
+    captureException(error, { tags: { area: "bulk-import" } });
+    return res.status(500).json({ message: "Failed to load bulk import job" });
+  }
+};
+
+exports.cancelBulkImportJob = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.jobId)) {
+    return res.status(400).json({ message: "Invalid job ID" });
+  }
+
+  try {
+    const existing = await BulkImportJob.findOne({
+      _id: req.params.jobId,
+      owner: req.user.id,
+    })
+      .select("status")
+      .lean();
+
+    if (!existing) {
+      return res.status(404).json({ message: "Bulk import job not found" });
+    }
+
+    if (existing.status !== "queued" && existing.status !== "processing") {
+      return res.status(409).json({
+        message: "This job has already finished and cannot be cancelled.",
+      });
+    }
+
+    const cancelled = await BulkImportJob.findOneAndUpdate(
+      {
+        _id: req.params.jobId,
+        owner: req.user.id,
+        status: { $in: ["queued", "processing"] },
+      },
+      {
+        $set: {
+          status: "cancelled",
+          rows: [],
+          completedAt: new Date(),
+        },
+      },
+      { new: true }
+    ).lean();
+
+    if (!cancelled) {
+      return res.status(409).json({
+        message: "This job has already finished and cannot be cancelled.",
+      });
+    }
+
+    return res.status(200).json({
+      job: serializeBulkJob(cancelled),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.bulk_cancel_failed");
+    captureException(error, { tags: { area: "bulk-import" } });
+    return res.status(500).json({ message: "Failed to cancel bulk import job" });
+  }
 };

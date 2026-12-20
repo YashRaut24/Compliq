@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const generateText = require("./llm");
+const { runWithRequestContext } = require("./services/logger");
 
 const DEFAULT_REFUND_POLICY =
   "No refund policy was provided. Do not approve or deny a refund. Acknowledge the request and say the team will review it.";
@@ -104,9 +105,13 @@ async function analyzeComplaint(
         ? ""
         : "\n\nYour previous response was not valid JSON matching the required schema. Return only one valid JSON object with keys issueType, priority, sentiment, and replyDraft.";
 
-    const response = await generateText(prompt + retryInstruction, {
-      responseFormat: { type: "json_object" },
-    });
+    const response = await runWithRequestContext(
+      { llmOperation: "analyze_complaint" },
+      () =>
+        generateText(prompt + retryInstruction, {
+          responseFormat: { type: "json_object" },
+        })
+    );
 
     try {
       const parsed = JSON.parse(stripJsonCodeFences(response));
@@ -152,9 +157,13 @@ async function regenerateSafeReply({
     `Customer message: ${JSON.stringify(message)}`,
   ].join("\n");
 
-  const response = await generateText(prompt, {
-    responseFormat: { type: "json_object" },
-  });
+  const response = await runWithRequestContext(
+    { llmOperation: "regenerate_safe_reply" },
+    () =>
+      generateText(prompt, {
+        responseFormat: { type: "json_object" },
+      })
+  );
   const parsed = JSON.parse(stripJsonCodeFences(response));
   return SafeReplySchema.parse(parsed).replyDraft;
 }

@@ -11,27 +11,14 @@ export const HEALTH_URL = (() => {
   return `${API_BASE_URL}/health`
 })()
 
-export const AUTH_TOKEN_KEY = 'compliq.authToken'
+export const LEGACY_AUTH_TOKEN_KEY = 'compliq.authToken'
 export const ACTIVE_BUSINESS_KEY = 'compliq.activeBusinessId'
 
-export function getStoredAuthToken() {
+export function clearLegacyStoredAuthToken() {
   try {
-    return window.localStorage.getItem(AUTH_TOKEN_KEY) || ''
+    window.localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY)
   } catch {
-    return ''
-  }
-}
-
-export function setStoredAuthToken(token) {
-  try {
-    if (token) {
-      window.localStorage.setItem(AUTH_TOKEN_KEY, token)
-    } else {
-      window.localStorage.removeItem(AUTH_TOKEN_KEY)
-    }
-    return true
-  } catch {
-    return false
+    // Ignore storage access errors.
   }
 }
 
@@ -57,33 +44,76 @@ export function setStoredBusinessId(businessId) {
 }
 
 let unauthorizedHandler = null
+let activeRefreshPromise = null
 
 export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = handler
 }
 
-export const api = axios.create({
+const SKIP_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/verify-email',
+]
+
+function shouldSkipRefresh(requestUrl) {
+  return SKIP_REFRESH_PATHS.some((path) => requestUrl.includes(path))
+}
+
+const refreshClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
 })
 
-api.interceptors.request.use((config) => {
-  const token = getStoredAuthToken()
-  if (token) {
-    config.headers = config.headers || {}
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
+export const api = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
 })
+
+async function refreshSessionOnce() {
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = refreshClient
+      .post('/auth/refresh')
+      .finally(() => {
+        activeRefreshPromise = null
+      })
+  }
+  return activeRefreshPromise
+}
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     const status = error?.response?.status
-    const requestUrl = String(error?.config?.url || '')
-    const isAuthAttempt =
-      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register')
+    const config = error?.config
+    const requestUrl = String(config?.url || '')
 
-    if (status === 401 && !isAuthAttempt && typeof unauthorizedHandler === 'function') {
+    if (
+      status !== 401 ||
+      !config ||
+      shouldSkipRefresh(requestUrl)
+    ) {
+      return Promise.reject(error)
+    }
+
+    if (!config._authRetried) {
+      config._authRetried = true
+      try {
+        await refreshSessionOnce()
+        return api.request(config)
+      } catch {
+        if (typeof unauthorizedHandler === 'function') {
+          unauthorizedHandler()
+        }
+        return Promise.reject(error)
+      }
+    }
+
+    if (typeof unauthorizedHandler === 'function') {
       unauthorizedHandler()
     }
 
@@ -107,7 +137,8 @@ export function isUser(value) {
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
     typeof value.email === 'string' &&
-    typeof value.role === 'string'
+    typeof value.role === 'string' &&
+    (value.emailVerified === undefined || typeof value.emailVerified === 'boolean')
   )
 }
 
@@ -173,5 +204,32 @@ export function isDashboardStats(value) {
     isCountRecord(value.byPriority, ['low', 'normal', 'high', 'urgent']) &&
     isCountRecord(value.byStatus, ['new', 'in_review', 'resolved']) &&
     isCountRecord(value.bySentiment, ['positive', 'neutral', 'negative'])
+  )
+}
+
+const VALID_BULK_JOB_STATUSES = [
+  'queued',
+  'processing',
+  'completed',
+  'completed_with_errors',
+  'failed',
+  'cancelled',
+]
+
+export function isBulkImportJob(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    typeof value.id === 'string' &&
+    VALID_BULK_JOB_STATUSES.includes(value.status) &&
+    Number.isInteger(value.total) &&
+    value.total >= 0 &&
+    Number.isInteger(value.processed) &&
+    value.processed >= 0 &&
+    Number.isInteger(value.succeeded) &&
+    value.succeeded >= 0 &&
+    Number.isInteger(value.failed) &&
+    value.failed >= 0 &&
+    Array.isArray(value.results)
   )
 }
