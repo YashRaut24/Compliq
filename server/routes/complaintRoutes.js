@@ -27,6 +27,7 @@ router.get(
   complaintController.getDeliveryCapabilities
 );
 router.post("/", complaintController.createComplaint);
+router.post("/bulk-action", complaintController.bulkActionComplaints);
 router.post("/bulk", upload.single("file"), complaintController.uploadComplaints);
 router.get("/bulk/jobs", complaintController.getBulkImportJobs);
 router.get("/bulk/jobs/:jobId", complaintController.getBulkImportJob);
@@ -36,6 +37,7 @@ router.post(
 );
 router.patch("/:id", complaintController.updateComplaint);
 router.delete("/:id", complaintController.deleteComplaint);
+router.post("/:id/restore", complaintController.restoreComplaint);
 router.patch("/:id/reply", complaintController.updateComplaintReply);
 router.post("/:id/reply/regenerate", complaintController.regenerateComplaintReply);
 router.post("/:id/reply/approve", complaintController.approveComplaintReply);

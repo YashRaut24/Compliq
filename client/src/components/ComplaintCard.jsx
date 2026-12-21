@@ -45,6 +45,8 @@ export function ComplaintCard({
   deliveryCapabilities = { email: false, whatsapp: false },
   teamMembers = [],
   replyTemplates = [],
+  selected = false,
+  onToggleSelect,
   onComplaintUpdated,
   onComplaintDeleted,
 }) {
@@ -496,10 +498,20 @@ export function ComplaintCard({
   }
 
   return (
-    <article className="complaint-card">
+    <article className={`complaint-card ${selected ? 'is-selected' : ''}`}>
       <div className="card-main">
         <div className="card-topline">
           <div className="badge-list">
+            {typeof onToggleSelect === 'function' && (
+              <label className="complaint-select-wrap" title="Select complaint">
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  onChange={() => onToggleSelect(id)}
+                  aria-label={`Select complaint ${shortId || ''}`}
+                />
+              </label>
+            )}
             <span className={`badge category-badge category-${complaint.issueType || 'other'}`}>
               {titleCase(complaint.issueType || 'other')}
             </span>

@@ -21,6 +21,13 @@ export const statuses = [
   { value: 'resolved', label: 'Resolved' },
 ]
 
+export const sortOptions = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'urgent', label: 'Urgent first' },
+  { value: 'overdue', label: 'Due soonest' },
+]
+
 export const categoryColors = ['#d3a66d', '#88a7c7', '#cd827a', '#9ca89c']
 
 export const sentiments = [

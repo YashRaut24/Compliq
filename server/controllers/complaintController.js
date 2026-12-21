@@ -47,8 +47,22 @@ const ComplaintFiltersSchema = z.strictObject({
   status: z.enum(["new", "in_review", "resolved"]).optional(),
   search: z.string().trim().max(200).optional(),
   days: z.coerce.number().int().min(1).max(365).optional(),
+  sort: z.enum(["newest", "oldest", "urgent", "overdue"]).default("newest"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const BulkActionSchema = z.strictObject({
+  ids: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine((id) => mongoose.isValidObjectId(id), "Invalid complaint ID")
+    )
+    .min(1, "Select at least one complaint")
+    .max(100, "Maximum 100 complaints per bulk action"),
+  action: z.enum(["resolve", "reopen", "delete", "restore"]),
 });
 
 const ComplaintTriageSchema = z
@@ -93,6 +107,7 @@ async function findOwnedComplaint(complaintId, userId) {
   return Complaint.findOne({
     _id: complaintId,
     business: { $in: ownedBusinessIds },
+    deletedAt: null,
   }).lean();
 }
 
@@ -114,6 +129,7 @@ exports.getComplaints = async (req, res) => {
     const mongoFilter = {
       business:
         businessIds.length === 1 ? businessIds[0] : { $in: businessIds },
+      deletedAt: null,
     };
 
     if (filters.category) mongoFilter.issueType = filters.category;
@@ -136,14 +152,53 @@ exports.getComplaints = async (req, res) => {
     }
 
     const skip = (filters.page - 1) * filters.limit;
-    const [rawComplaints, total] = await Promise.all([
-      Complaint.find(mongoFilter)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(filters.limit)
-        .lean(),
-      Complaint.countDocuments(mongoFilter),
-    ]);
+    let rawComplaints;
+    let total;
+
+    if (filters.sort === "urgent") {
+      const [docs, count] = await Promise.all([
+        Complaint.aggregate([
+          { $match: mongoFilter },
+          {
+            $addFields: {
+              _priorityRank: {
+                $switch: {
+                  branches: [
+                    { case: { $eq: ["$priority", "urgent"] }, then: 4 },
+                    { case: { $eq: ["$priority", "high"] }, then: 3 },
+                    { case: { $eq: ["$priority", "normal"] }, then: 2 },
+                    { case: { $eq: ["$priority", "low"] }, then: 1 },
+                  ],
+                  default: 0,
+                },
+              },
+            },
+          },
+          { $sort: { _priorityRank: -1, createdAt: -1 } },
+          { $skip: skip },
+          { $limit: filters.limit },
+          { $project: { _priorityRank: 0 } },
+        ]),
+        Complaint.countDocuments(mongoFilter),
+      ]);
+      rawComplaints = docs;
+      total = count;
+    } else {
+      const sortSpec =
+        filters.sort === "oldest"
+          ? { createdAt: 1 }
+          : filters.sort === "overdue"
+            ? { slaResponseDueAt: 1, createdAt: 1 }
+            : { createdAt: -1 };
+      [rawComplaints, total] = await Promise.all([
+        Complaint.find(mongoFilter)
+          .sort(sortSpec)
+          .skip(skip)
+          .limit(filters.limit)
+          .lean(),
+        Complaint.countDocuments(mongoFilter),
+      ]);
+    }
 
     const now = new Date();
     const complaints = rawComplaints.map((complaint) => ({
@@ -294,10 +349,22 @@ exports.deleteComplaint = async (req, res) => {
       return res.status(404).json({ message: "Complaint not found" });
     }
 
-    const deleted = await Complaint.findOneAndDelete({
-      _id: req.params.id,
-      business: { $in: ownedBusinessIds },
-    }).lean();
+    const now = new Date();
+    const deleted =
+      req.query?.permanent === "true"
+        ? await Complaint.findOneAndDelete({
+            _id: req.params.id,
+            business: { $in: ownedBusinessIds },
+          }).lean()
+        : await Complaint.findOneAndUpdate(
+            {
+              _id: req.params.id,
+              business: { $in: ownedBusinessIds },
+              deletedAt: null,
+            },
+            { $set: { deletedAt: now, deletedBy: req.user.id } },
+            { new: true }
+          ).lean();
 
     if (!deleted) {
       return res.status(404).json({ message: "Complaint not found" });
@@ -308,13 +375,114 @@ exports.deleteComplaint = async (req, res) => {
       businessId: deleted.business,
       actor: req.user,
       action: "complaint_deleted",
+      details: { softDelete: req.query?.permanent !== "true" },
     });
 
-    res.status(200).json({ deletedId: String(deleted._id) });
+    res.status(200).json({
+      deletedId: String(deleted._id),
+      softDeleted: req.query?.permanent !== "true",
+      deletedAt: req.query?.permanent === "true" ? null : now,
+    });
   } catch (error) {
     logger.error({ err: error }, "complaints.delete_failed");
     captureException(error, { tags: { area: "complaints" } });
     res.status(500).json({ message: "Failed to delete complaint" });
+  }
+};
+
+exports.restoreComplaint = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  try {
+    const ownedBusinessIds = await getOwnedBusinessIds(req.user.id);
+    if (ownedBusinessIds.length === 0) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const restored = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: { $in: ownedBusinessIds } },
+      { $set: { deletedAt: null, deletedBy: null } },
+      { new: true }
+    ).lean();
+
+    if (!restored) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    recordComplaintActivity({
+      complaintId: restored._id,
+      businessId: restored.business,
+      actor: req.user,
+      action: "complaint_restored",
+    });
+
+    return res.status(200).json({
+      complaint: {
+        ...restored,
+        sla: evaluateComplaintSla(restored, new Date()),
+      },
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.restore_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to restore complaint" });
+  }
+};
+
+exports.bulkActionComplaints = async (req, res) => {
+  let input;
+  try {
+    input = BulkActionSchema.parse(req.body);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: error.issues[0]?.message || "Invalid bulk action request",
+        errors: error.issues,
+      });
+    }
+    throw error;
+  }
+
+  try {
+    const ownedBusinessIds = await getOwnedBusinessIds(req.user.id);
+    if (ownedBusinessIds.length === 0) {
+      return res.status(200).json({ action: input.action, modifiedCount: 0, ids: [] });
+    }
+
+    const objectIds = input.ids.map((id) => new mongoose.Types.ObjectId(id));
+    const now = new Date();
+    let filter = {
+      _id: { $in: objectIds },
+      business: { $in: ownedBusinessIds },
+    };
+    let setUpdate;
+
+    if (input.action === "resolve") {
+      filter.deletedAt = null;
+      setUpdate = { status: "resolved", resolvedAt: now };
+    } else if (input.action === "reopen") {
+      filter.deletedAt = null;
+      setUpdate = { status: "in_review", resolvedAt: null };
+    } else if (input.action === "delete") {
+      filter.deletedAt = null;
+      setUpdate = { deletedAt: now, deletedBy: req.user.id };
+    } else {
+      setUpdate = { deletedAt: null, deletedBy: null };
+    }
+
+    const result = await Complaint.updateMany(filter, { $set: setUpdate });
+
+    return res.status(200).json({
+      action: input.action,
+      modifiedCount: result?.modifiedCount ?? 0,
+      ids: input.ids,
+    });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.bulk_action_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to run bulk action" });
   }
 };
 
@@ -1389,6 +1557,7 @@ exports.exportComplaintsCsv = async (req, res) => {
       const mongoFilter = {
         business:
           businessIds.length === 1 ? businessIds[0] : { $in: businessIds },
+        deletedAt: null,
       };
       if (filters.category) mongoFilter.issueType = filters.category;
       if (filters.urgency) mongoFilter.priority = filters.urgency;

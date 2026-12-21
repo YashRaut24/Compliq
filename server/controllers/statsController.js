@@ -178,6 +178,7 @@ exports.getStats = async (req, res) => {
       businessIds.length === 1 ? businessIds[0] : { $in: businessIds };
     const matchStage = {
       business: businessMatch,
+      deletedAt: null,
     };
     if (filters.days) {
       matchStage.createdAt = {

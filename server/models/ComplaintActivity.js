@@ -41,6 +41,7 @@ const complaintActivitySchema = new mongoose.Schema(
         "complaint_reopened",
         "attachment_uploaded",
         "complaint_deleted",
+        "complaint_restored",
       ],
       required: true,
     },

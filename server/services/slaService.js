@@ -329,6 +329,7 @@ async function syncOverdueNotifications({ userId, businessIds }) {
     const unresolved = await Complaint.find({
       business: { $in: businessIds },
       status: { $in: ["new", "in_review"] },
+      deletedAt: null,
     })
       .select(
         "_id business message issueType priority status createdAt firstResponseAt replySentAt resolvedAt slaResponseDueAt slaResolutionDueAt"

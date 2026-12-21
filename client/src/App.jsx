@@ -31,6 +31,7 @@ import {
   categories,
   COMPLAINTS_PAGE_SIZE,
   emptyPagination,
+  sortOptions,
   statuses,
   titleCase,
   urgencies,
@@ -182,6 +183,11 @@ function App() {
   const [category, setCategory] = useState('')
   const [urgency, setUrgency] = useState('')
   const [status, setStatus] = useState('')
+  const [sort, setSort] = useState('newest')
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [bulkWorking, setBulkWorking] = useState(false)
+  const [undoToast, setUndoToast] = useState(null)
+  const undoTimerRef = useRef(null)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loading, setLoading] = useState(false)
@@ -469,6 +475,7 @@ function App() {
       businessId: activeBusinessId,
       page,
       limit: COMPLAINTS_PAGE_SIZE,
+      sort,
     }
     if (category) params.category = category
     if (urgency) params.urgency = urgency
@@ -512,6 +519,7 @@ function App() {
     category,
     urgency,
     status,
+    sort,
     debouncedSearch,
     page,
     refreshKey,
@@ -635,8 +643,90 @@ function App() {
     )
   }
 
+  function showUndoToast(ids, label) {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current)
+    }
+    setUndoToast({ ids, label })
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null)
+      undoTimerRef.current = null
+    }, 10_000)
+  }
+
+  function toggleSelectComplaint(complaintId) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(complaintId)) {
+        next.delete(complaintId)
+      } else {
+        next.add(complaintId)
+      }
+      return next
+    })
+  }
+
+  function toggleSelectAllVisible() {
+    const visibleIds = complaints.map((c) => c._id || c.id).filter(Boolean)
+    const allSelected = visibleIds.length > 0 && visibleIds.every((cid) => selectedIds.has(cid))
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allSelected) {
+        visibleIds.forEach((cid) => next.delete(cid))
+      } else {
+        visibleIds.forEach((cid) => next.add(cid))
+      }
+      return next
+    })
+  }
+
+  async function handleBulkAction(action) {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    setBulkWorking(true)
+    setError('')
+    try {
+      await api.post('/complaints/bulk-action', { ids, action })
+      setSelectedIds(new Set())
+      if (action === 'delete') {
+        showUndoToast(ids, `Deleted ${ids.length} ${ids.length === 1 ? 'complaint' : 'complaints'}.`)
+      }
+      setRefreshKey((key) => key + 1)
+    } catch (requestError) {
+      setError(getRequestErrorMessage(requestError, 'Bulk action failed.'))
+    } finally {
+      setBulkWorking(false)
+    }
+  }
+
+  async function handleUndoDelete() {
+    if (!undoToast || !undoToast.ids?.length) return
+    const { ids } = undoToast
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+    setUndoToast(null)
+    try {
+      if (ids.length === 1) {
+        await api.post(`/complaints/${encodeURIComponent(ids[0])}/restore`)
+      } else {
+        await api.post('/complaints/bulk-action', { ids, action: 'restore' })
+      }
+      setRefreshKey((key) => key + 1)
+    } catch (requestError) {
+      setError(getRequestErrorMessage(requestError, 'Could not restore deleted complaint(s).'))
+    }
+  }
+
   function deleteComplaintFromList(deletedId) {
     const remainingOnPage = complaints.length - 1
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      next.delete(deletedId)
+      return next
+    })
+    showUndoToast([deletedId], 'Complaint deleted.')
     setComplaints((current) =>
       current.filter((complaint) => (complaint._id || complaint.id) !== deletedId),
     )
@@ -1170,6 +1260,23 @@ function App() {
                         {statuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </select>
                     </label>
+                    <label className="select-wrap">
+                      <span className="sr-only">Sort complaints</span>
+                      <select
+                        aria-label="Sort complaints"
+                        value={sort}
+                        onChange={(event) => {
+                          setSort(event.target.value)
+                          setPage(1)
+                        }}
+                      >
+                        {sortOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     {activeFilterCount > 0 && (
                       <button
                         className="clear-filters"
@@ -1239,19 +1346,88 @@ function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="complaint-list">
-                    {complaints.map((complaint) => (
-                      <ComplaintCard
-                        key={complaint._id || complaint.id}
-                        complaint={complaint}
-                        deliveryCapabilities={deliveryCapabilities}
-                        teamMembers={teamMembers}
-                        replyTemplates={activeBusiness?.replyTemplates || []}
-                        onComplaintUpdated={updateComplaintInList}
-                        onComplaintDeleted={deleteComplaintFromList}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    {undoToast && (
+                      <div className="undo-toast" role="status">
+                        <span>{undoToast.label}</span>
+                        <div className="undo-toast-actions">
+                          <button type="button" className="undo-btn" onClick={handleUndoDelete}>
+                            Undo
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setUndoToast(null)}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="bulk-action-bar">
+                      <label className="bulk-select-all">
+                        <input
+                          type="checkbox"
+                          checked={
+                            complaints.length > 0 &&
+                            complaints.every((c) => selectedIds.has(c._id || c.id))
+                          }
+                          onChange={toggleSelectAllVisible}
+                        />
+                        <span>
+                          {selectedIds.size > 0
+                            ? `${selectedIds.size} selected`
+                            : 'Select all on page'}
+                        </span>
+                      </label>
+                      {selectedIds.size > 0 && (
+                        <div className="bulk-action-buttons">
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            disabled={bulkWorking}
+                            onClick={() => handleBulkAction('resolve')}
+                          >
+                            Mark resolved
+                          </button>
+                          <button
+                            type="button"
+                            className="danger-button"
+                            disabled={bulkWorking}
+                            onClick={() => handleBulkAction('delete')}
+                          >
+                            Delete selected
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={bulkWorking}
+                            onClick={() => setSelectedIds(new Set())}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="complaint-list">
+                      {complaints.map((complaint) => {
+                        const cid = complaint._id || complaint.id
+                        return (
+                          <ComplaintCard
+                            key={cid}
+                            complaint={complaint}
+                            deliveryCapabilities={deliveryCapabilities}
+                            teamMembers={teamMembers}
+                            replyTemplates={activeBusiness?.replyTemplates || []}
+                            selected={selectedIds.has(cid)}
+                            onToggleSelect={toggleSelectComplaint}
+                            onComplaintUpdated={updateComplaintInList}
+                            onComplaintDeleted={deleteComplaintFromList}
+                          />
+                        )
+                      })}
+                    </div>
+                  </>
                 )}
 
                 {!businessesLoading && !loading && !error && complaints.length > 0 && (
