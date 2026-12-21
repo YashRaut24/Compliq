@@ -60,6 +60,30 @@ const businessSchema = new mongoose.Schema(
         default: "",
       },
     },
+    replyTemplates: {
+      type: [
+        {
+          title: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 80,
+          },
+          issueType: {
+            type: String,
+            enum: ["all", "refund", "delay", "abuse", "other"],
+            default: "all",
+          },
+          body: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 2000,
+          },
+        },
+      ],
+      default: [],
+    },
     inboundWebhookSecret: {
       type: String,
       select: false,

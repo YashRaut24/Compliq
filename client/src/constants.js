@@ -105,3 +105,36 @@ export function formatDurationMinutes(minutes) {
   const remHours = hours % 24
   return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`
 }
+
+export const REPLY_TONES = [
+  { value: 'empathetic', label: 'Empathetic' },
+  { value: 'formal', label: 'Formal' },
+  { value: 'brief', label: 'Brief' },
+]
+
+export const DEFAULT_REPLY_TEMPLATES = [
+  {
+    _id: 'default-refund',
+    title: 'Refund review acknowledgement',
+    issueType: 'refund',
+    body: 'Thank you for reaching out about your billing concern. We have received your request and our team will review it under our policy before following up with next steps.',
+  },
+  {
+    _id: 'default-delay',
+    title: 'Delivery delay update',
+    issueType: 'delay',
+    body: 'We are sorry for the delay you experienced. Our team is checking on the status now and will follow up with an update as soon as possible.',
+  },
+  {
+    _id: 'default-abuse',
+    title: 'Staff conduct escalation',
+    issueType: 'abuse',
+    body: 'Thank you for bringing this to our attention. We take reports of inappropriate conduct seriously and have escalated your message for direct management review.',
+  },
+  {
+    _id: 'default-general',
+    title: 'General receipt confirmation',
+    issueType: 'all',
+    body: 'Thank you for contacting us. We have logged your message and a team member will review it and respond shortly.',
+  },
+]

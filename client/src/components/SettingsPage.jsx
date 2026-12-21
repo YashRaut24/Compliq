@@ -67,6 +67,12 @@ export function SettingsPage({
   const [industry, setIndustry] = useState(initialBusiness?.industry || '')
   const [refundPolicy, setRefundPolicy] = useState(initialBusiness?.refundPolicy || '')
   const [slaConfig, setSlaConfig] = useState(() => buildSlaState(initialBusiness?.slaConfig))
+  const [replyTemplates, setReplyTemplates] = useState(() =>
+    Array.isArray(initialBusiness?.replyTemplates) ? initialBusiness.replyTemplates : [],
+  )
+  const [newTplTitle, setNewTplTitle] = useState('')
+  const [newTplIssueType, setNewTplIssueType] = useState('all')
+  const [newTplBody, setNewTplBody] = useState('')
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -92,6 +98,11 @@ export function SettingsPage({
         setIndustry(response.data.business.industry || '')
         setRefundPolicy(response.data.business.refundPolicy || '')
         setSlaConfig(buildSlaState(response.data.business.slaConfig))
+        setReplyTemplates(
+          Array.isArray(response.data.business.replyTemplates)
+            ? response.data.business.replyTemplates
+            : [],
+        )
         setBusinessId(activeBusinessId)
         setLoadedBusinessId(activeBusinessId)
       } catch (requestError) {
@@ -126,6 +137,11 @@ export function SettingsPage({
       setIndustry(response.data.business.industry || '')
       setRefundPolicy(response.data.business.refundPolicy || '')
       setSlaConfig(buildSlaState(response.data.business.slaConfig))
+      setReplyTemplates(
+        Array.isArray(response.data.business.replyTemplates)
+          ? response.data.business.replyTemplates
+          : [],
+      )
       setBusinessId(requestedId)
       setLoadedBusinessId(requestedId)
       onBusinessSaved(response.data.business)
@@ -164,6 +180,11 @@ export function SettingsPage({
             low: Number(slaConfig.resolutionMinutes.low) || 4320,
           },
         },
+        replyTemplates: replyTemplates.map((tpl) => ({
+          title: tpl.title.trim(),
+          issueType: tpl.issueType || 'all',
+          body: tpl.body.trim(),
+        })),
       }
       const response = loadedBusinessId && loadedBusinessId === businessId.trim()
         ? await api.patch(`/businesses/${encodeURIComponent(loadedBusinessId)}`, payload)
@@ -186,6 +207,9 @@ export function SettingsPage({
       setIndustry(business.industry || '')
       setRefundPolicy(business.refundPolicy || '')
       setSlaConfig(buildSlaState(business.slaConfig))
+      setReplyTemplates(
+        Array.isArray(business.replyTemplates) ? business.replyTemplates : [],
+      )
       onBusinessSaved(business)
       setError('')
       setSuccess(successMessage)
@@ -205,6 +229,10 @@ export function SettingsPage({
     setIndustry('')
     setRefundPolicy('')
     setSlaConfig(buildSlaState(null))
+    setReplyTemplates([])
+    setNewTplTitle('')
+    setNewTplIssueType('all')
+    setNewTplBody('')
     setError('')
     setSuccess('')
   }
@@ -489,6 +517,109 @@ export function SettingsPage({
                   </div>
                 </div>
               ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="template-manager">
+            <legend>Saved reply templates</legend>
+            {replyTemplates.length === 0 ? (
+              <p className="field-hint">
+                No custom templates yet. Starter templates are available in the Inbox until you add your own.
+              </p>
+            ) : (
+              <div className="template-list">
+                {replyTemplates.map((tpl, index) => (
+                  <div key={tpl._id || `${tpl.title}-${index}`} className="template-item">
+                    <div>
+                      <strong>
+                        {tpl.title} · {(tpl.issueType || 'all').toUpperCase()}
+                      </strong>
+                      <p>{tpl.body}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() =>
+                        setReplyTemplates((items) =>
+                          items.filter((_, itemIndex) => itemIndex !== index),
+                        )
+                      }
+                      disabled={saving || loading}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="template-add-row">
+              <div className="form-field">
+                <label htmlFor="new-tpl-title">Template title</label>
+                <input
+                  id="new-tpl-title"
+                  type="text"
+                  value={newTplTitle}
+                  onChange={(event) => setNewTplTitle(event.target.value)}
+                  placeholder="e.g. Refund review acknowledgement"
+                  maxLength={80}
+                  disabled={saving || loading}
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="new-tpl-category">Category</label>
+                <select
+                  id="new-tpl-category"
+                  value={newTplIssueType}
+                  onChange={(event) => setNewTplIssueType(event.target.value)}
+                  disabled={saving || loading}
+                >
+                  <option value="all">All issues</option>
+                  <option value="refund">Refund</option>
+                  <option value="delay">Delay</option>
+                  <option value="abuse">Abuse</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+            </div>
+            <div className="form-field">
+              <label htmlFor="new-tpl-body">Template message</label>
+              <textarea
+                id="new-tpl-body"
+                rows={2}
+                value={newTplBody}
+                onChange={(event) => setNewTplBody(event.target.value)}
+                placeholder="Write a policy-safe response teams can insert in one click…"
+                maxLength={2000}
+                disabled={saving || loading}
+              />
+            </div>
+            <div>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={
+                  saving ||
+                  loading ||
+                  !newTplTitle.trim() ||
+                  !newTplBody.trim() ||
+                  replyTemplates.length >= 30
+                }
+                onClick={() => {
+                  setReplyTemplates((items) => [
+                    ...items,
+                    {
+                      title: newTplTitle.trim(),
+                      issueType: newTplIssueType,
+                      body: newTplBody.trim(),
+                    },
+                  ])
+                  setNewTplTitle('')
+                  setNewTplIssueType('all')
+                  setNewTplBody('')
+                }}
+              >
+                Add template
+              </button>
             </div>
           </fieldset>
 

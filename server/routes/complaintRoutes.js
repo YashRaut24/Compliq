@@ -37,6 +37,7 @@ router.post(
 router.patch("/:id", complaintController.updateComplaint);
 router.delete("/:id", complaintController.deleteComplaint);
 router.patch("/:id/reply", complaintController.updateComplaintReply);
+router.post("/:id/reply/regenerate", complaintController.regenerateComplaintReply);
 router.post("/:id/reply/approve", complaintController.approveComplaintReply);
 router.post("/:id/reply/send", complaintController.sendComplaintReply);
 router.post("/:id/reply/retry", complaintController.retryComplaintDelivery);

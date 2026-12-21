@@ -42,55 +42,76 @@ function isStrictNoRefundPolicy(refundPolicy) {
   );
 }
 
-function safetyError(message) {
+function safetyError(message, details = {}) {
   const error = new Error(message);
   error.statusCode = 502;
+  if (details.code) error.code = details.code;
+  if (details.offendingPhrase) error.offendingPhrase = details.offendingPhrase;
   return error;
+}
+
+function findMatchingPhrase(patterns, text) {
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match && match[0]) {
+      return match[0].trim();
+    }
+  }
+  return null;
 }
 
 function checkReplySafety(replyDraft, options = {}) {
   const text = typeof replyDraft === "string" ? replyDraft.trim() : "";
   if (!text) {
-    throw safetyError("Reply draft cannot be empty");
+    throw safetyError("Reply draft cannot be empty", { code: "EMPTY_DRAFT" });
   }
 
   const { refundPolicy, issueType, source = "ai" } = options;
   const customPolicy = hasCustomRefundPolicy(refundPolicy);
 
   if (source === "ai" || !customPolicy) {
-    const hasExecutionClaim = EXECUTION_CLAIM_PATTERNS.some((pattern) =>
-      pattern.test(text)
-    );
-    if (hasExecutionClaim) {
+    const executionPhrase = findMatchingPhrase(EXECUTION_CLAIM_PATTERNS, text);
+    if (executionPhrase) {
       throw safetyError(
-        "Reply cannot claim a refund or credit has been issued or processed"
+        `Reply cannot claim a refund or credit has been issued or processed (flagged phrase: "${executionPhrase}")`,
+        { code: "EXECUTION_CLAIM", offendingPhrase: executionPhrase }
       );
     }
   }
 
   if (!customPolicy) {
-    if (issueType === "refund" && UNVERIFIABLE_SCRIPT_PATTERN.test(text)) {
-      throw safetyError(
-        "Generated refund reply uses a script that cannot be verified against the default refund policy"
-      );
+    if (issueType === "refund") {
+      const scriptMatch = text.match(UNVERIFIABLE_SCRIPT_PATTERN);
+      if (scriptMatch) {
+        throw safetyError(
+          "Generated refund reply uses a script that cannot be verified against the default refund policy",
+          { code: "UNVERIFIABLE_SCRIPT", offendingPhrase: scriptMatch[0] }
+        );
+      }
     }
 
-    const makesPolicyDecision = POLICY_DECISION_PATTERNS.some((pattern) =>
-      pattern.test(text)
-    );
-    if (makesPolicyDecision) {
-      throw safetyError("Generated reply failed the safety check");
+    const decisionPhrase = findMatchingPhrase(POLICY_DECISION_PATTERNS, text);
+    if (decisionPhrase) {
+      throw safetyError(
+        `Reply makes an unauthorized refund decision under the default policy (flagged phrase: "${decisionPhrase}")`,
+        { code: "POLICY_DECISION", offendingPhrase: decisionPhrase }
+      );
     }
     return;
   }
 
   if (source === "ai" && isStrictNoRefundPolicy(refundPolicy)) {
-    const approvesRefund = POLICY_DECISION_PATTERNS.slice(0, 2).some((pattern) =>
-      pattern.test(text)
-    ) || /\b(?:refund|return|reimbursement)\s+is\s+(?:approved|eligible)\b/i.test(text);
-    if (approvesRefund) {
+    const approvalPhrase = findMatchingPhrase(
+      [
+        ...POLICY_DECISION_PATTERNS.slice(0, 2),
+        /\b(?:refund|return|reimbursement)\s+is\s+(?:approved|eligible)\b/i,
+      ],
+      text
+    );
+    if (approvalPhrase) {
       throw safetyError(
-        "Generated reply promises or approves a refund under a no-refund policy"
+        `Generated reply promises or approves a refund under a no-refund policy (flagged phrase: "${approvalPhrase}")`,
+        { code: "NO_REFUND_APPROVAL", offendingPhrase: approvalPhrase }
       );
     }
   }

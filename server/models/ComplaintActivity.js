@@ -32,6 +32,7 @@ const complaintActivitySchema = new mongoose.Schema(
         "triage_updated",
         "assigned",
         "reply_edited",
+        "reply_regenerated",
         "reply_approved",
         "reply_sent",
         "reply_retried",

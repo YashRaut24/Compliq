@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node app.js",
     "dev": "nodemon app.js",
-    "test": "node --test services/replySafety.test.js tests/authAndTenancy.test.js tests/complaintWorkflows.test.js tests/aiAndPipeline.test.js tests/statsAndCsv.test.js tests/inboundIntake.test.js tests/outboundAndTeam.test.js tests/threadsAndAttachments.test.js tests/slaAndNotifications.test.js tests/analyticsAndExport.test.js tests/businessDeleteAndAccount.test.js",
+    "test": "node --test services/replySafety.test.js tests/authAndTenancy.test.js tests/complaintWorkflows.test.js tests/aiAndPipeline.test.js tests/statsAndCsv.test.js tests/inboundIntake.test.js tests/outboundAndTeam.test.js tests/threadsAndAttachments.test.js tests/slaAndNotifications.test.js tests/analyticsAndExport.test.js tests/businessDeleteAndAccount.test.js tests/aiUx.test.js",
     "test:integration": "node --test tests/integration/coreWorkflow.integration.test.js"
   },
   "keywords": [],

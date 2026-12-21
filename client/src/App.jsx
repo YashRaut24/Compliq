@@ -1246,6 +1246,7 @@ function App() {
                         complaint={complaint}
                         deliveryCapabilities={deliveryCapabilities}
                         teamMembers={teamMembers}
+                        replyTemplates={activeBusiness?.replyTemplates || []}
                         onComplaintUpdated={updateComplaintInList}
                         onComplaintDeleted={deleteComplaintFromList}
                       />

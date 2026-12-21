@@ -58,12 +58,21 @@ const SlaConfigSchema = z.strictObject({
     .optional(),
 });
 
+const ReplyTemplateSchema = z.strictObject({
+  title: z.string().trim().min(1, "Template title is required").max(80),
+  issueType: z
+    .enum(["all", "refund", "delay", "abuse", "other"])
+    .default("all"),
+  body: z.string().trim().min(1, "Template body is required").max(2000),
+});
+
 const BusinessInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   industry: z.string().trim().max(120).default(""),
   refundPolicy: z.string().trim().max(2000).default(""),
   publicFormEnabled: z.boolean().default(true),
   slaConfig: SlaConfigSchema.optional(),
+  replyTemplates: z.array(ReplyTemplateSchema).max(30).optional(),
 });
 
 const BusinessUpdateSchema = z
@@ -73,6 +82,7 @@ const BusinessUpdateSchema = z
     refundPolicy: z.string().trim().max(2000).optional(),
     publicFormEnabled: z.boolean().optional(),
     slaConfig: SlaConfigSchema.optional(),
+    replyTemplates: z.array(ReplyTemplateSchema).max(30).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one business field is required",

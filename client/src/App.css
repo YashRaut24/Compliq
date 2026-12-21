@@ -3951,3 +3951,149 @@
 [data-theme='dark'] .settings-security-section {
   border-top-color: #243b30;
 }
+
+
+/* AI tone selector, safety violation highlight, and saved reply templates */
+.reply-tone-select,
+.template-select {
+  height: 30px;
+  padding: 0 8px;
+  color: #303a35;
+  background: #fbfaf7;
+  border: 1px solid #d8d4c9;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.template-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.template-picker-row label {
+  color: #4a534e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.safety-violation-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  color: #7f231c;
+  background: #fdf2f0;
+  border: 1px solid #e9bbb6;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.safety-violation-box strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
+
+.safety-violation-box p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.safety-flagged-phrase {
+  padding: 1px 5px;
+  color: #6b1510;
+  background: #f9d4cf;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.template-manager {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #d8d4c9;
+  border-radius: 8px;
+}
+
+.template-manager legend {
+  padding: 0 6px;
+  color: #141b18;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.template-list {
+  display: grid;
+  gap: 8px;
+}
+
+.template-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #f4f2ec;
+  border: 1px solid #e4e1d8;
+  border-radius: 7px;
+}
+
+.template-item strong {
+  font-size: 13px;
+  color: #141b18;
+}
+
+.template-item p {
+  margin: 4px 0 0;
+  color: #4a534e;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.template-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 10px;
+}
+
+[data-theme='dark'] .reply-tone-select,
+[data-theme='dark'] .template-select {
+  color: var(--text-primary);
+  background: #101815;
+  border-color: #24312b;
+}
+
+[data-theme='dark'] .template-picker-row label {
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .safety-violation-box {
+  color: #ffd1cc;
+  background: #2e1715;
+  border-color: #692e28;
+}
+
+[data-theme='dark'] .safety-flagged-phrase {
+  color: #fff;
+  background: #7c2620;
+}
+
+[data-theme='dark'] .template-manager {
+  border-color: #24312b;
+}
+
+[data-theme='dark'] .template-manager legend,
+[data-theme='dark'] .template-item strong {
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .template-item {
+  background: #101815;
+  border-color: #24312b;
+}
+
+[data-theme='dark'] .template-item p {
+  color: var(--text-secondary);
+}

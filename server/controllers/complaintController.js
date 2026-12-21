@@ -5,7 +5,11 @@ const Complaint = require("../models/Complaint");
 const BulkImportJob = require("../models/BulkImportJob");
 const ComplaintActivity = require("../models/ComplaintActivity");
 const User = require("../models/User");
-const { processComplaint } = require("../services/complaintPipeline");
+const { processComplaint, safeFallbackReply } = require("../services/complaintPipeline");
+const {
+  DEFAULT_REFUND_POLICY,
+  regenerateSafeReply,
+} = require("../analysis");
 const { parseComplaintCsv } = require("../services/complaintCsv");
 const {
   serializeBulkJob,
@@ -355,9 +359,13 @@ exports.updateComplaintReply = async (req, res) => {
         issueType: existing.issueType,
         source: "human",
       });
-    } catch {
+    } catch (safetyError) {
       return res.status(400).json({
-        message: "Reply draft violates the refund policy and cannot be saved",
+        message:
+          safetyError?.message ||
+          "Reply draft violates the refund policy and cannot be saved",
+        code: safetyError?.code || "POLICY_VIOLATION",
+        offendingPhrase: safetyError?.offendingPhrase || null,
       });
     }
 
@@ -401,6 +409,109 @@ exports.updateComplaintReply = async (req, res) => {
   }
 };
 
+exports.regenerateComplaintReply = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid complaint ID" });
+  }
+
+  let tone = "empathetic";
+  try {
+    ({ tone } = z
+      .strictObject({
+        tone: z.enum(["empathetic", "formal", "brief"]).default("empathetic"),
+      })
+      .parse(req.body ?? {}));
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: "Invalid tone option. Choose empathetic, formal, or brief.",
+        errors: error.issues,
+      });
+    }
+    throw error;
+  }
+
+  try {
+    const existing = await findOwnedComplaint(req.params.id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+
+    const rawPolicy = await getBusinessRefundPolicy(existing.business);
+    const refundPolicy =
+      typeof rawPolicy === "string" && rawPolicy.trim()
+        ? rawPolicy.trim()
+        : DEFAULT_REFUND_POLICY;
+    const analysis = {
+      issueType: existing.issueType || "other",
+      priority: existing.priority || "normal",
+      sentiment: existing.sentiment || "neutral",
+    };
+    const safetyOptions = {
+      refundPolicy,
+      issueType: analysis.issueType,
+      source: "ai",
+    };
+
+    let nextDraft = "";
+    let usedFallback = false;
+
+    try {
+      const generated = await regenerateSafeReply({
+        message: existing.message,
+        refundPolicy,
+        analysis,
+        tone,
+      });
+      checkReplySafety(generated, safetyOptions);
+      nextDraft = generated;
+    } catch (error) {
+      if (error?.statusCode === 429 || error?.statusCode === 503) {
+        return res.status(error.statusCode).json({
+          message: error.message || "AI service is temporarily unavailable.",
+        });
+      }
+      nextDraft = safeFallbackReply(analysis);
+      usedFallback = true;
+    }
+
+    const complaint = await Complaint.findOneAndUpdate(
+      { _id: req.params.id, business: existing.business },
+      {
+        $set: {
+          replyDraft: nextDraft,
+          replyStatus: "draft",
+          replyApprovedAt: null,
+          replySentAt: null,
+          replySentChannel: null,
+          replyDeliveryStatus: "none",
+          replyDeliveryProvider: "none",
+          replyDeliveryId: null,
+          replyDeliveryAttempts: 0,
+          replyDeliveryError: "",
+          replyDeliveryUpdatedAt: null,
+          replyDeliveryNextRetryAt: null,
+        },
+      },
+      { new: true, runValidators: true }
+    ).lean();
+
+    recordComplaintActivity({
+      complaintId: complaint._id,
+      businessId: complaint.business,
+      actor: req.user,
+      action: "reply_regenerated",
+      details: { tone, usedFallback },
+    });
+
+    return res.status(200).json({ complaint, tone, usedFallback });
+  } catch (error) {
+    logger.error({ err: error }, "complaints.reply_regenerate_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to regenerate reply draft" });
+  }
+};
+
 exports.approveComplaintReply = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ message: "Invalid complaint ID" });
@@ -426,9 +537,13 @@ exports.approveComplaintReply = async (req, res) => {
         issueType: existing.issueType,
         source: "human",
       });
-    } catch {
+    } catch (safetyError) {
       return res.status(400).json({
-        message: "Reply draft violates the refund policy and cannot be approved",
+        message:
+          safetyError?.message ||
+          "Reply draft violates the refund policy and cannot be approved",
+        code: safetyError?.code || "POLICY_VIOLATION",
+        offendingPhrase: safetyError?.offendingPhrase || null,
       });
     }
 
@@ -497,9 +612,13 @@ exports.sendComplaintReply = async (req, res) => {
         issueType: existing.issueType,
         source: "human",
       });
-    } catch {
+    } catch (safetyError) {
       return res.status(400).json({
-        message: "Reply draft violates the refund policy and cannot be sent",
+        message:
+          safetyError?.message ||
+          "Reply draft violates the refund policy and cannot be sent",
+        code: safetyError?.code || "POLICY_VIOLATION",
+        offendingPhrase: safetyError?.offendingPhrase || null,
       });
     }
 
@@ -1005,9 +1124,13 @@ exports.addThreadMessage = async (req, res) => {
           issueType: existing.issueType,
           source: "human",
         });
-      } catch {
+      } catch (safetyError) {
         return res.status(400).json({
-          message: "Reply violates the refund policy and cannot be posted",
+          message:
+            safetyError?.message ||
+            "Reply violates the refund policy and cannot be posted",
+          code: safetyError?.code || "POLICY_VIOLATION",
+          offendingPhrase: safetyError?.offendingPhrase || null,
         });
       }
     }

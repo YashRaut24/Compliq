@@ -4,10 +4,12 @@ import {
   buildMailtoUrl,
   buildWhatsAppUrl,
   categories,
+  DEFAULT_REPLY_TEMPLATES,
   formatDate,
   formatDurationMinutes,
   isValidEmail,
   normalizeWhatsAppPhone,
+  REPLY_TONES,
   statuses,
   titleCase,
   urgencies,
@@ -27,6 +29,7 @@ const ACTIVITY_LABELS = {
   triage_updated: 'updated triage',
   assigned: 'changed assignment',
   reply_edited: 'edited reply draft',
+  reply_regenerated: 'regenerated reply draft',
   reply_approved: 'approved reply draft',
   reply_sent: 'sent reply',
   reply_retried: 'retried reply delivery',
@@ -41,17 +44,33 @@ export function ComplaintCard({
   complaint,
   deliveryCapabilities = { email: false, whatsapp: false },
   teamMembers = [],
+  replyTemplates = [],
   onComplaintUpdated,
   onComplaintDeleted,
 }) {
   const id = complaint._id || complaint.id
   const [editingReply, setEditingReply] = useState(false)
   const [replyDraft, setReplyDraft] = useState(complaint.replyDraft || '')
+  const [replyTone, setReplyTone] = useState('empathetic')
+  const [regenerating, setRegenerating] = useState(false)
   const [savingReply, setSavingReply] = useState(false)
   const [replyActionLoading, setReplyActionLoading] = useState(false)
   const [replyError, setReplyError] = useState('')
+  const [safetyViolation, setSafetyViolation] = useState(null)
   const [replyNotice, setReplyNotice] = useState('')
   const [copiedReply, setCopiedReply] = useState(false)
+
+  const availableTemplates = (
+    Array.isArray(replyTemplates) && replyTemplates.length > 0
+      ? replyTemplates
+      : DEFAULT_REPLY_TEMPLATES
+  )
+    .slice()
+    .sort((a, b) => {
+      const aMatch = a.issueType === complaint.issueType ? 0 : a.issueType === 'all' ? 1 : 2
+      const bMatch = b.issueType === complaint.issueType ? 0 : b.issueType === 'all' ? 1 : 2
+      return aMatch - bMatch
+    })
 
   const [editingContact, setEditingContact] = useState(false)
   const [contactDraft, setContactDraft] = useState(complaint.customerContact || '')
@@ -304,10 +323,25 @@ export function ComplaintCard({
     }
   }
 
+  function captureSafetyError(requestError, fallback) {
+    const data = requestError?.response?.data
+    if (data?.offendingPhrase) {
+      setSafetyViolation({
+        message: data.message || fallback,
+        offendingPhrase: data.offendingPhrase,
+      })
+      setReplyError('')
+      return
+    }
+    setSafetyViolation(null)
+    setReplyError(getRequestErrorMessage(requestError, fallback))
+  }
+
   async function saveReply(event) {
     event.preventDefault()
     setSavingReply(true)
     setReplyError('')
+    setSafetyViolation(null)
     setReplyNotice('')
 
     try {
@@ -322,15 +356,42 @@ export function ComplaintCard({
       setEditingReply(false)
       setReplyNotice('Draft saved.')
     } catch (requestError) {
-      setReplyError(getRequestErrorMessage(requestError, 'Could not save this reply. Please try again.'))
+      captureSafetyError(requestError, 'Could not save this reply. Please try again.')
     } finally {
       setSavingReply(false)
+    }
+  }
+
+  async function regenerateReplyDraft() {
+    setRegenerating(true)
+    setReplyError('')
+    setSafetyViolation(null)
+    setReplyNotice('')
+    try {
+      const response = await api.post(`/complaints/${id}/reply/regenerate`, {
+        tone: replyTone,
+      })
+      if (!isComplaint(response.data?.complaint)) {
+        throw new Error('The server did not return a regenerated draft.')
+      }
+      onComplaintUpdated(response.data.complaint)
+      setReplyDraft(response.data.complaint.replyDraft || '')
+      setReplyNotice(
+        response.data.usedFallback
+          ? 'Draft reset to a safe policy fallback.'
+          : `Regenerated draft (${titleCase(replyTone)} tone).`,
+      )
+    } catch (requestError) {
+      captureSafetyError(requestError, 'Could not regenerate reply draft.')
+    } finally {
+      setRegenerating(false)
     }
   }
 
   async function approveReply() {
     setReplyActionLoading(true)
     setReplyError('')
+    setSafetyViolation(null)
     setReplyNotice('')
     try {
       const response = await api.post(`/complaints/${id}/reply/approve`)
@@ -340,7 +401,7 @@ export function ComplaintCard({
       onComplaintUpdated(response.data.complaint)
       setReplyNotice('Reply approved and ready to send.')
     } catch (requestError) {
-      setReplyError(getRequestErrorMessage(requestError, 'Could not approve this reply.'))
+      captureSafetyError(requestError, 'Could not approve this reply.')
     } finally {
       setReplyActionLoading(false)
     }
@@ -349,6 +410,7 @@ export function ComplaintCard({
   async function sendReply() {
     setReplyActionLoading(true)
     setReplyError('')
+    setSafetyViolation(null)
     setReplyNotice('')
     try {
       const channel = complaint.source || 'other'
@@ -363,7 +425,7 @@ export function ComplaintCard({
       onComplaintUpdated(response.data.complaint)
       setReplyNotice(`Marked as sent via ${titleCase(channel)} and resolved.`)
     } catch (requestError) {
-      setReplyError(getRequestErrorMessage(requestError, 'Could not mark this reply as sent.'))
+      captureSafetyError(requestError, 'Could not mark reply as sent.')
     } finally {
       setReplyActionLoading(false)
     }
@@ -675,16 +737,38 @@ export function ComplaintCard({
                     {copiedReply ? 'Copied' : 'Copy'}
                   </button>
                 )}
+                <select
+                  aria-label="Reply tone"
+                  className="reply-tone-select"
+                  value={replyTone}
+                  disabled={regenerating || replyActionLoading}
+                  onChange={(event) => setReplyTone(event.target.value)}
+                >
+                  {REPLY_TONES.map((tone) => (
+                    <option key={tone.value} value={tone.value}>
+                      {tone.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="reply-edit-button"
+                  onClick={regenerateReplyDraft}
+                  disabled={regenerating || replyActionLoading}
+                >
+                  {regenerating ? 'Generating…' : 'Regenerate draft'}
+                </button>
                 <button
                   type="button"
                   className="reply-edit-button"
                   onClick={() => {
                     setReplyDraft(complaint.replyDraft || '')
                     setReplyError('')
+                    setSafetyViolation(null)
                     setReplyNotice('')
                     setEditingReply(true)
                   }}
-                  disabled={replyActionLoading}
+                  disabled={replyActionLoading || regenerating}
                 >
                   {complaint.replyDraft ? 'Edit draft' : 'Add draft'}
                 </button>
@@ -753,21 +837,62 @@ export function ComplaintCard({
           </div>
           {editingReply ? (
             <form className="reply-edit-form" onSubmit={saveReply}>
+              <div className="template-picker-row">
+                <label htmlFor={`tpl-${id}`}>Insert template</label>
+                <select
+                  id={`tpl-${id}`}
+                  className="template-select"
+                  defaultValue=""
+                  onChange={(event) => {
+                    const selected = availableTemplates[Number(event.target.value)]
+                    if (selected) {
+                      setReplyDraft(selected.body)
+                      setSafetyViolation(null)
+                      setReplyError('')
+                    }
+                    event.target.value = ''
+                  }}
+                >
+                  <option value="">Choose saved template…</option>
+                  {availableTemplates.map((tpl, index) => (
+                    <option key={tpl._id || tpl.title || index} value={index}>
+                      {tpl.title}{tpl.issueType && tpl.issueType !== 'all' ? ` (${titleCase(tpl.issueType)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <textarea
                 value={replyDraft}
-                onChange={(event) => setReplyDraft(event.target.value)}
+                onChange={(event) => {
+                  setReplyDraft(event.target.value)
+                  if (safetyViolation) setSafetyViolation(null)
+                }}
                 maxLength={2000}
                 rows={3}
                 required
                 aria-label="Edit reply draft"
               />
+              {safetyViolation && (
+                <div className="safety-violation-box" role="alert">
+                  <strong>Policy safety check blocked this reply</strong>
+                  <p>
+                    {safetyViolation.message}{' '}
+                    <mark className="safety-flagged-phrase">
+                      &ldquo;{safetyViolation.offendingPhrase}&rdquo;
+                    </mark>
+                  </p>
+                </div>
+              )}
               {replyError && <p className="form-error" role="alert">{replyError}</p>}
               <div className="reply-form-actions">
                 <span className="character-count">{replyDraft.length}/2000</span>
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setEditingReply(false)}
+                  onClick={() => {
+                    setEditingReply(false)
+                    setSafetyViolation(null)
+                  }}
                   disabled={savingReply}
                 >
                   Cancel
@@ -782,6 +907,17 @@ export function ComplaintCard({
               {complaint.replyDraft
                 ? <p className="reply-draft-text">{complaint.replyDraft}</p>
                 : <p className="reply-placeholder">No reply draft yet.</p>}
+              {safetyViolation && (
+                <div className="safety-violation-box" role="alert">
+                  <strong>Policy safety check blocked this reply</strong>
+                  <p>
+                    {safetyViolation.message}{' '}
+                    <mark className="safety-flagged-phrase">
+                      &ldquo;{safetyViolation.offendingPhrase}&rdquo;
+                    </mark>
+                  </p>
+                </div>
+              )}
               {complaint.replyDeliveryError && (deliveryStatus === 'failed' || deliveryStatus === 'bounced' || deliveryStatus === 'queued') && (
                 <p className="form-error delivery-error-text" role="alert">
                   Delivery note: {complaint.replyDeliveryError}
