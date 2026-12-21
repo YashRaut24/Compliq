@@ -11,6 +11,7 @@ const CATEGORY_VALUES = ["refund", "delay", "abuse", "other"];
 const PRIORITY_VALUES = ["low", "normal", "high", "urgent"];
 const STATUS_VALUES = ["new", "in_review", "resolved"];
 const SENTIMENT_VALUES = ["positive", "neutral", "negative"];
+const CHANNEL_VALUES = ["email", "whatsapp", "other"];
 
 const StatsFiltersSchema = z.strictObject({
   businessId: z
@@ -18,6 +19,7 @@ const StatsFiltersSchema = z.strictObject({
     .trim()
     .refine((id) => mongoose.isValidObjectId(id), "Invalid businessId")
     .optional(),
+  days: z.coerce.number().int().min(1).max(365).optional(),
 });
 
 const LlmStatsFiltersSchema = z.strictObject({
@@ -41,8 +43,44 @@ function fillCounts(values, groups) {
   return counts;
 }
 
-function emptyStats() {
+function buildTrendSeries(rawTrend, days) {
+  const map = new Map();
+  if (Array.isArray(rawTrend)) {
+    for (const point of rawTrend) {
+      if (point && typeof point._id === "string") {
+        map.set(point._id, {
+          count: Number(point.count) || 0,
+          resolved: Number(point.resolved) || 0,
+        });
+      }
+    }
+  }
+
+  if (days) {
+    const series = [];
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    for (let offset = days - 1; offset >= 0; offset -= 1) {
+      const day = new Date(today.getTime() - offset * 24 * 60 * 60 * 1000);
+      const key = day.toISOString().slice(0, 10);
+      const existing = map.get(key) || { count: 0, resolved: 0 };
+      series.push({ date: key, count: existing.count, resolved: existing.resolved });
+    }
+    return series;
+  }
+
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, values]) => ({
+      date,
+      count: values.count,
+      resolved: values.resolved,
+    }));
+}
+
+function emptyStats(days = null) {
   return {
+    days,
     total: 0,
     unresolved: 0,
     urgent: 0,
@@ -56,6 +94,8 @@ function emptyStats() {
     byPriority: fillCounts(PRIORITY_VALUES, []),
     byStatus: fillCounts(STATUS_VALUES, []),
     bySentiment: fillCounts(SENTIMENT_VALUES, []),
+    byChannel: fillCounts(CHANNEL_VALUES, []),
+    trend: days ? buildTrendSeries([], days) : [],
   };
 }
 
@@ -131,17 +171,23 @@ exports.getStats = async (req, res) => {
     );
 
     if (businessIds.length === 0) {
-      return res.status(200).json(emptyStats());
+      return res.status(200).json(emptyStats(filters.days ?? null));
     }
 
     const businessMatch =
       businessIds.length === 1 ? businessIds[0] : { $in: businessIds };
+    const matchStage = {
+      business: businessMatch,
+    };
+    if (filters.days) {
+      matchStage.createdAt = {
+        $gte: new Date(Date.now() - filters.days * 24 * 60 * 60 * 1000),
+      };
+    }
 
     const [stats] = await Complaint.aggregate([
       {
-        $match: {
-          business: businessMatch,
-        },
+        $match: matchStage,
       },
       {
         $facet: {
@@ -173,6 +219,25 @@ exports.getStats = async (req, res) => {
           sentiments: [
             { $group: { _id: "$sentiment", count: { $sum: 1 } } },
           ],
+          channels: [
+            { $group: { _id: "$source", count: { $sum: 1 } } },
+          ],
+          trend: [
+            {
+              $group: {
+                _id: {
+                  $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
+                },
+                count: { $sum: 1 },
+                resolved: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "resolved"] }, 1, 0],
+                  },
+                },
+              },
+            },
+            { $sort: { _id: 1 } },
+          ],
           slaDocs: [
             {
               $project: {
@@ -199,6 +264,7 @@ exports.getStats = async (req, res) => {
     const slaSummary = summarizeSla(stats.slaDocs);
 
     res.status(200).json({
+      days: filters.days ?? null,
       total: overview.total,
       unresolved: overview.unresolved,
       urgent: overview.urgent,
@@ -207,6 +273,8 @@ exports.getStats = async (req, res) => {
       byPriority: fillCounts(PRIORITY_VALUES, stats.priorities),
       byStatus: fillCounts(STATUS_VALUES, stats.statuses),
       bySentiment: fillCounts(SENTIMENT_VALUES, stats.sentiments),
+      byChannel: fillCounts(CHANNEL_VALUES, stats.channels || []),
+      trend: buildTrendSeries(stats.trend || [], filters.days),
     });
   } catch (error) {
     if (error instanceof ZodError) {

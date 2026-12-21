@@ -210,6 +210,8 @@ export function isDashboardStats(value) {
     (value.slaComplianceRate === undefined ||
       value.slaComplianceRate === null ||
       Number.isFinite(value.slaComplianceRate)) &&
+    (value.byChannel === undefined || isCountRecord(value.byChannel, ['email', 'whatsapp', 'other'])) &&
+    (value.trend === undefined || Array.isArray(value.trend)) &&
     isCountRecord(value.byCategory, ['refund', 'delay', 'abuse', 'other']) &&
     isCountRecord(value.byPriority, ['low', 'normal', 'high', 'urgent']) &&
     isCountRecord(value.byStatus, ['new', 'in_review', 'resolved']) &&

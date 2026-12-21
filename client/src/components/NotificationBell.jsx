@@ -31,10 +31,34 @@ export function NotificationBell({ activeBusinessId, refreshSignal = 0, onOpenIn
   }, [activeBusinessId])
 
   useEffect(() => {
-    loadNotifications()
-    const timer = window.setInterval(loadNotifications, 30_000)
-    return () => window.clearInterval(timer)
-  }, [loadNotifications, refreshSignal])
+    const controller = new AbortController()
+    let active = true
+
+    async function fetchLatest() {
+      try {
+        const params = { limit: 20 }
+        if (activeBusinessId) params.businessId = activeBusinessId
+        const response = await api.get('/notifications', {
+          params,
+          signal: controller.signal,
+        })
+        if (active && Array.isArray(response.data?.notifications)) {
+          setNotifications(response.data.notifications)
+          setUnreadCount(Number(response.data.unreadCount) || 0)
+        }
+      } catch {
+        // Non-blocking background poll.
+      }
+    }
+
+    fetchLatest()
+    const timer = window.setInterval(fetchLatest, 30_000)
+    return () => {
+      active = false
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [activeBusinessId, refreshSignal])
 
   useEffect(() => {
     if (!open) return undefined

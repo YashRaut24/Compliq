@@ -21,6 +21,7 @@ function handleAttachmentUpload(req, res, next) {
 }
 
 router.get("/", complaintController.getComplaints);
+router.get("/export", complaintController.exportComplaintsCsv);
 router.get(
   "/delivery-capabilities",
   complaintController.getDeliveryCapabilities

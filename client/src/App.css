@@ -3814,3 +3814,78 @@
 [data-theme='dark'] .sla-target-label {
   color: var(--text-secondary);
 }
+
+
+/* Date range controls, CSV export button, and trend chart */
+.dashboard-toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dashboard-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.date-range-group {
+  display: inline-flex;
+  padding: 3px;
+  background: #ece9e1;
+  border: 1px solid #d8d4c9;
+  border-radius: 8px;
+}
+
+.range-pill {
+  padding: 6px 12px;
+  color: #4a534e;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.range-pill:hover:not(:disabled) {
+  color: #141b18;
+}
+
+.range-pill.active {
+  color: #1e3b2c;
+  background: #fbfaf7;
+  box-shadow: 0 1px 2px #141b1814;
+}
+
+.export-button {
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.page-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+[data-theme='dark'] .date-range-group {
+  background: #101815;
+  border-color: #24312b;
+}
+
+[data-theme='dark'] .range-pill {
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .range-pill:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .range-pill.active {
+  color: #d7ed9f;
+  background: #1e2c27;
+  box-shadow: none;
+}

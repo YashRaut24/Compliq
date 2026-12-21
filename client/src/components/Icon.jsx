@@ -74,5 +74,8 @@ export function Icon({ name, size = 18 }) {
   if (name === 'alert') {
     return <svg {...common}><path d="m10.29 3.86-8.48 14.14A2 2 0 0 0 3.53 21h16.94a2 2 0 0 0 1.72-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><path d="M12 9v4M12 17h.01" /></svg>
   }
+  if (name === 'download') {
+    return <svg {...common}><path d="M12 4v12m0 0-4-4m4 4 4-4" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+  }
   return null
 }

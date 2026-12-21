@@ -585,6 +585,32 @@ function App() {
     setSubmitSuccess('Complaint submitted. Its analysis and reply draft are ready.')
   }
 
+  async function handleExportFilteredCsv() {
+    if (!activeBusinessId) return
+    try {
+      const params = { businessId: activeBusinessId }
+      if (category) params.category = category
+      if (urgency) params.urgency = urgency
+      if (status) params.status = status
+      if (debouncedSearch) params.search = debouncedSearch
+      const response = await api.get('/complaints/export', {
+        params,
+        responseType: 'blob',
+      })
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'compliq-complaints.csv'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch {
+      // Non-blocking export failure.
+    }
+  }
+
   function updateComplaintInList(updatedComplaint) {
     const updatedId = updatedComplaint._id || updatedComplaint.id
     setComplaints((current) =>
@@ -932,6 +958,17 @@ function App() {
             </div>
             {activePage === 'inbox' && (
               <div className="page-heading-actions">
+                {activeBusinessId && (
+                  <button
+                    className="secondary-button export-button"
+                    type="button"
+                    onClick={handleExportFilteredCsv}
+                    disabled={loading || businessesLoading}
+                  >
+                    <Icon name="download" size={15} />
+                    <span>Export CSV</span>
+                  </button>
+                )}
                 <button
                   className="refresh-button"
                   type="button"

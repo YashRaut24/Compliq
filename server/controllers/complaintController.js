@@ -42,6 +42,7 @@ const ComplaintFiltersSchema = z.strictObject({
   urgency: z.enum(["low", "normal", "high", "urgent"]).optional(),
   status: z.enum(["new", "in_review", "resolved"]).optional(),
   search: z.string().trim().max(200).optional(),
+  days: z.coerce.number().int().min(1).max(365).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -114,6 +115,11 @@ exports.getComplaints = async (req, res) => {
     if (filters.category) mongoFilter.issueType = filters.category;
     if (filters.urgency) mongoFilter.priority = filters.urgency;
     if (filters.status) mongoFilter.status = filters.status;
+    if (filters.days) {
+      mongoFilter.createdAt = {
+        $gte: new Date(Date.now() - filters.days * 24 * 60 * 60 * 1000),
+      };
+    }
     if (filters.search) {
       const searchRegex = new RegExp(escapeRegExp(filters.search), "i");
       mongoFilter.$or = [
@@ -1216,5 +1222,119 @@ exports.deleteAttachment = async (req, res) => {
     logger.error({ err: error }, "complaints.attachment_delete_failed");
     captureException(error, { tags: { area: "complaints" } });
     return res.status(500).json({ message: "Failed to delete attachment" });
+  }
+};
+
+
+const CSV_EXPORT_HEADERS = [
+  "id",
+  "createdAt",
+  "source",
+  "intakeChannel",
+  "issueType",
+  "priority",
+  "sentiment",
+  "status",
+  "customerContact",
+  "message",
+  "replyDraft",
+  "replyStatus",
+  "firstResponseAt",
+  "resolvedAt",
+];
+
+function neutralizeCsvCell(value) {
+  if (value === null || value === undefined) return "";
+  const str = value instanceof Date ? value.toISOString() : String(value);
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+exports.exportComplaintsCsv = async (req, res) => {
+  try {
+    const filters = ComplaintFiltersSchema.parse(req.query);
+    const businessIds = await resolveTenantBusinessIds(
+      req.user.id,
+      filters.businessId
+    );
+
+    let complaints = [];
+    if (businessIds.length > 0) {
+      const mongoFilter = {
+        business:
+          businessIds.length === 1 ? businessIds[0] : { $in: businessIds },
+      };
+      if (filters.category) mongoFilter.issueType = filters.category;
+      if (filters.urgency) mongoFilter.priority = filters.urgency;
+      if (filters.status) mongoFilter.status = filters.status;
+      if (filters.days) {
+        mongoFilter.createdAt = {
+          $gte: new Date(Date.now() - filters.days * 24 * 60 * 60 * 1000),
+        };
+      }
+      if (filters.search) {
+        const searchRegex = new RegExp(escapeRegExp(filters.search), "i");
+        mongoFilter.$or = [
+          { message: searchRegex },
+          { replyDraft: searchRegex },
+          { issueType: searchRegex },
+          { source: searchRegex },
+          { customerContact: searchRegex },
+        ];
+      }
+
+      complaints = await Complaint.find(mongoFilter)
+        .sort({ createdAt: -1 })
+        .limit(5000)
+        .lean();
+    }
+
+    const lines = [CSV_EXPORT_HEADERS.join(",")];
+    for (const item of complaints) {
+      const row = [
+        item._id,
+        item.createdAt,
+        item.source || "other",
+        item.intakeChannel || "manual",
+        item.issueType || "other",
+        item.priority || "normal",
+        item.sentiment || "neutral",
+        item.status || "new",
+        item.customerContact || "",
+        item.message || "",
+        item.replyDraft || "",
+        item.replyStatus || "draft",
+        item.firstResponseAt || item.replySentAt || "",
+        item.resolvedAt || "",
+      ];
+      lines.push(row.map(neutralizeCsvCell).join(","));
+    }
+
+    const csv = `\uFEFF${lines.join("\r\n")}\r\n`;
+    const suffix = filters.days ? `-${filters.days}d` : "";
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="compliq-complaints${suffix}.csv"`
+    );
+    return res.status(200).send(csv);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: "Invalid export filters",
+        errors: error.issues,
+      });
+    }
+
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+
+    logger.error({ err: error }, "complaints.export_failed");
+    captureException(error, { tags: { area: "complaints" } });
+    return res.status(500).json({ message: "Failed to export complaints CSV" });
   }
 };

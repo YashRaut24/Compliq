@@ -5,6 +5,8 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -24,6 +26,19 @@ import {
 } from '../constants'
 import { Icon } from './Icon'
 
+const DATE_RANGES = [
+  { value: null, label: 'All time' },
+  { value: 7, label: 'Last 7d' },
+  { value: 30, label: 'Last 30d' },
+]
+
+function formatShortDateLabel(isoDate) {
+  if (!isoDate) return ''
+  const parts = String(isoDate).split('-')
+  if (parts.length !== 3) return isoDate
+  return `${parts[1]}/${parts[2]}`
+}
+
 export function DashboardPage({
   activeBusinessId,
   activeBusinessName,
@@ -32,6 +47,9 @@ export function DashboardPage({
 }) {
   const [stats, setStats] = useState(null)
   const [llmStats, setLlmStats] = useState(null)
+  const [days, setDays] = useState(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const [loading, setLoading] = useState(() => Boolean(activeBusinessId))
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -45,14 +63,16 @@ export function DashboardPage({
       setLoading(true)
       setError('')
       try {
+        const statsParams = { businessId: activeBusinessId }
+        if (days) statsParams.days = days
         const [statsRes, llmRes] = await Promise.all([
           api.get('/stats', {
-            params: { businessId: activeBusinessId },
+            params: statsParams,
             signal: controller.signal,
           }),
           api
             .get('/stats/llm', {
-              params: { businessId: activeBusinessId, days: 30 },
+              params: { businessId: activeBusinessId, days: days || 30 },
               signal: controller.signal,
             })
             .catch(() => null),
@@ -77,7 +97,36 @@ export function DashboardPage({
 
     loadStats()
     return () => controller.abort()
-  }, [activeBusinessId, refreshKey])
+  }, [activeBusinessId, days, refreshKey])
+
+  async function handleExportCsv() {
+    if (!activeBusinessId) return
+    setExporting(true)
+    setExportError('')
+    try {
+      const params = { businessId: activeBusinessId }
+      if (days) params.days = days
+      const response = await api.get('/complaints/export', {
+        params,
+        responseType: 'blob',
+      })
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `compliq-complaints${days ? `-${days}d` : ''}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (requestError) {
+      setExportError(
+        getRequestErrorMessage(requestError, 'Could not export complaints CSV.'),
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
 
   if (!activeBusinessId) {
     return (
@@ -111,22 +160,64 @@ export function DashboardPage({
     count: stats?.bySentiment?.[value] || 0,
     color,
   }))
+  const channelData = [
+    { name: 'Email', count: stats?.byChannel?.email || 0, color: '#6b8ea8' },
+    { name: 'WhatsApp', count: stats?.byChannel?.whatsapp || 0, color: '#5c946e' },
+    { name: 'Other', count: stats?.byChannel?.other || 0, color: '#9ca89c' },
+  ]
+  const trendData = Array.isArray(stats?.trend)
+    ? stats.trend.map((point) => ({
+      ...point,
+      label: formatShortDateLabel(point.date),
+    }))
+    : []
   const hasComplaints = (stats?.total || 0) > 0
 
   return (
     <div className="dashboard-content">
       <div className="dashboard-toolbar">
-        <p>Insights for {activeBusinessName || 'your active workspace'}.</p>
-        <button
-          type="button"
-          className="refresh-button"
-          onClick={() => setRefreshKey((key) => key + 1)}
-          disabled={loading}
-        >
-          <Icon name="refresh" size={16} />
-          <span>{loading ? 'Updating…' : 'Refresh data'}</span>
-        </button>
+        <p>
+          Insights for {activeBusinessName || 'your active workspace'}
+          {days ? ` · Last ${days} days` : ' · All time'}.
+        </p>
+        <div className="dashboard-toolbar-actions">
+          <div className="date-range-group" role="group" aria-label="Date range filter">
+            {DATE_RANGES.map((option) => (
+              <button
+                key={String(option.value)}
+                type="button"
+                className={`range-pill ${days === option.value ? 'active' : ''}`}
+                onClick={() => setDays(option.value)}
+                disabled={loading}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="secondary-button export-button"
+            onClick={handleExportCsv}
+            disabled={exporting || loading}
+          >
+            <Icon name="download" size={15} />
+            <span>{exporting ? 'Exporting…' : 'Export CSV'}</span>
+          </button>
+          <button
+            type="button"
+            className="refresh-button"
+            onClick={() => setRefreshKey((key) => key + 1)}
+            disabled={loading}
+          >
+            <Icon name="refresh" size={16} />
+            <span>{loading ? 'Updating…' : 'Refresh data'}</span>
+          </button>
+        </div>
       </div>
+
+      {exportError && (
+        <p className="form-error" role="alert">{exportError}</p>
+      )}
 
       {error ? (
         <div className="feedback-state dashboard-feedback" role="alert">
@@ -221,7 +312,7 @@ export function DashboardPage({
           {llmStats && !loading && (
             <section className="llm-telemetry-strip" aria-label="AI usage telemetry">
               <div className="llm-telemetry-head">
-                <span className="stat-label">AI &amp; LLM TELEMETRY · LAST 30 DAYS</span>
+                <span className="stat-label">AI &amp; LLM TELEMETRY · LAST {days || 30} DAYS</span>
                 <span className="stat-footnote">Groq token, latency &amp; estimated cost tracking</span>
               </div>
               <div className="llm-telemetry-metrics">
@@ -338,6 +429,51 @@ export function DashboardPage({
                       <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
                       <Bar dataKey="count" name="Complaints" radius={[5, 5, 0, 0]} barSize={35}>
                         {sentimentData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              <section className="chart-card chart-card-trend">
+                <div className="chart-heading">
+                  <div>
+                    <h2>Trend over time</h2>
+                    <p>Incoming vs. resolved complaints{days ? ` over the last ${days} days` : ' by day'}</p>
+                  </div>
+                  <span className="chart-mark">05</span>
+                </div>
+                <div className="chart-area chart-area-status">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendData} margin={{ top: 14, right: 16, bottom: 0, left: -12 }}>
+                      <CartesianGrid stroke="#edf0eb" vertical={false} />
+                      <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 12 }} />
+                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 12 }} />
+                      <Tooltip contentStyle={chartTooltipStyle} />
+                      <Legend iconType="circle" iconSize={8} />
+                      <Line type="monotone" dataKey="count" name="Complaints" stroke="#4f7a3e" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                      <Line type="monotone" dataKey="resolved" name="Resolved" stroke="#6b8ea8" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              <section className="chart-card">
+                <div className="chart-heading">
+                  <div><h2>Channel breakdown</h2><p>Email vs. WhatsApp vs. other sources</p></div>
+                  <span className="chart-mark">06</span>
+                </div>
+                <div className="chart-area chart-area-status">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={channelData} margin={{ top: 14, right: 8, bottom: 0, left: -18 }}>
+                      <CartesianGrid stroke="#edf0eb" vertical={false} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#68736b', fontSize: 12 }} />
+                      <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8b938d', fontSize: 12 }} />
+                      <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: '#f5f7f3' }} />
+                      <Bar dataKey="count" name="Complaints" radius={[5, 5, 0, 0]} barSize={38}>
+                        {channelData.map((entry) => (
                           <Cell key={entry.name} fill={entry.color} />
                         ))}
                       </Bar>
