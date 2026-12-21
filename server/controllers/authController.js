@@ -68,6 +68,18 @@ const ResetPasswordSchema = z.strictObject({
     .max(128, "Password must be at most 128 characters"),
 });
 
+const UpdateProfileSchema = z.strictObject({
+  name: z.string().trim().min(1, "Name is required").max(120),
+});
+
+const ChangePasswordSchema = z.strictObject({
+  currentPassword: z.string().min(1, "Current password is required").max(128),
+  newPassword: z
+    .string()
+    .min(8, "New password must be at least 8 characters")
+    .max(128, "New password must be at most 128 characters"),
+});
+
 const FORGOT_PASSWORD_RESPONSE =
   "If an account exists for that email, a password reset link has been sent.";
 
@@ -313,6 +325,101 @@ exports.logoutAll = async (req, res) => {
 
 exports.me = (req, res) => {
   return res.status(200).json({ user: req.user });
+};
+
+exports.updateProfile = async (req, res) => {
+  let input;
+  try {
+    input = UpdateProfileSchema.parse(req.body);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: error.issues[0]?.message || "Invalid profile details",
+        errors: error.issues,
+      });
+    }
+    throw error;
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: { name: input.name } },
+      { new: true, runValidators: true }
+    ).lean();
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    return res.status(200).json({
+      message: "Profile updated.",
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "auth.profile_update_failed");
+    captureException(error, { tags: { area: "auth" } });
+    return res.status(500).json({ message: "Failed to update profile" });
+  }
+};
+
+exports.changePassword = async (req, res) => {
+  let input;
+  try {
+    input = ChangePasswordSchema.parse(req.body);
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        message: error.issues[0]?.message || "Invalid password details",
+        errors: error.issues,
+      });
+    }
+    throw error;
+  }
+
+  if (input.currentPassword === input.newPassword) {
+    return res.status(400).json({
+      message: "New password must be different from your current password",
+    });
+  }
+
+  try {
+    const user = await User.findById(req.user.id).select("+passwordHash").lean();
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const valid = await verifyPassword(input.currentPassword, user.passwordHash);
+    if (!valid) {
+      return res.status(401).json({ message: "Current password is incorrect" });
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    const updated = await User.findByIdAndUpdate(
+      user._id,
+      {
+        $set: { passwordHash },
+        $inc: { tokenVersion: 1 },
+      },
+      { new: true }
+    ).lean();
+
+    await RefreshSession.updateMany(
+      { user: user._id, revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
+
+    await createSessionAndSetCookies(req, res, updated || user);
+
+    return res.status(200).json({
+      message: "Password changed. Other devices have been signed out.",
+      user: serializeUser(updated || user),
+    });
+  } catch (error) {
+    logger.error({ err: error }, "auth.change_password_failed");
+    captureException(error, { tags: { area: "auth" } });
+    return res.status(500).json({ message: "Failed to change password" });
+  }
 };
 
 exports.verifyEmail = async (req, res) => {

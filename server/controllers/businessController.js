@@ -5,6 +5,11 @@ const { logger } = require("../services/logger");
 const { captureException } = require("../services/sentry");
 const { getAppBaseUrl } = require("../services/authMailer");
 const Business = require("../models/Business");
+const Complaint = require("../models/Complaint");
+const ComplaintActivity = require("../models/ComplaintActivity");
+const Notification = require("../models/Notification");
+const WorkspaceInvite = require("../models/WorkspaceInvite");
+const LlmUsageEvent = require("../models/LlmUsageEvent");
 
 function slugifyBusinessName(name) {
   const base = String(name || "")
@@ -227,6 +232,38 @@ exports.getInboundConfig = async (req, res) => {
     logger.error({ err: error }, "business.inbound_config_failed");
     captureException(error, { tags: { area: "business" } });
     return res.status(500).json({ message: "Failed to load inbound settings" });
+  }
+};
+
+exports.deleteBusiness = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Invalid business ID" });
+  }
+
+  try {
+    const deleted = await Business.findOneAndDelete({
+      _id: req.params.id,
+      owner: req.user.id,
+    }).lean();
+
+    if (!deleted) {
+      return res.status(404).json({ message: "Business not found" });
+    }
+
+    const businessId = deleted._id;
+    await Promise.allSettled([
+      Complaint.deleteMany({ business: businessId }),
+      ComplaintActivity.deleteMany({ business: businessId }),
+      Notification.deleteMany({ business: businessId }),
+      WorkspaceInvite.deleteMany({ business: businessId }),
+      LlmUsageEvent.deleteMany({ business: businessId }),
+    ]);
+
+    return res.status(200).json({ deletedId: String(businessId) });
+  } catch (error) {
+    logger.error({ err: error }, "business.delete_failed");
+    captureException(error, { tags: { area: "business" } });
+    return res.status(500).json({ message: "Failed to delete business" });
   }
 };
 

@@ -9,6 +9,7 @@ router.post("/invites/accept", teamController.acceptInvite);
 router.get("/:id", businessController.getBusiness);
 router.post("/", businessController.createBusiness);
 router.patch("/:id", businessController.updateBusiness);
+router.delete("/:id", businessController.deleteBusiness);
 router.get("/:id/inbound-config", businessController.getInboundConfig);
 router.post(
   "/:id/rotate-webhook-secret",

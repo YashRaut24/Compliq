@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, getRequestErrorMessage, isBusiness, setStoredBusinessId } from '../api'
+import { api, getRequestErrorMessage, isBusiness, isUser, setStoredBusinessId } from '../api'
 import { Icon } from './Icon'
 
 const DEFAULT_SLA_FORM = {
@@ -33,7 +33,9 @@ export function SettingsPage({
   activeBusinessId,
   businesses,
   onBusinessSaved,
+  onBusinessDeleted,
   user,
+  onUserUpdated,
   onResendVerification,
   resendingVerification,
   onLogoutAllDevices,
@@ -41,6 +43,23 @@ export function SettingsPage({
   const initialBusiness = businesses.find((item) => item._id === activeBusinessId) || null
   const [loggingOutAll, setLoggingOutAll] = useState(false)
   const [securityError, setSecurityError] = useState('')
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deletingBusiness, setDeletingBusiness] = useState(false)
+
+  const [profileName, setProfileName] = useState(user?.name || '')
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [profileSuccess, setProfileSuccess] = useState('')
+
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordSuccess, setPasswordSuccess] = useState('')
+
+  const [sendingReset, setSendingReset] = useState(false)
+  const [resetNotice, setResetNotice] = useState('')
   const [businessId, setBusinessId] = useState(activeBusinessId)
   const [loadedBusinessId, setLoadedBusinessId] = useState(initialBusiness ? activeBusinessId : '')
   const [creatingNew, setCreatingNew] = useState(false)
@@ -179,6 +198,7 @@ export function SettingsPage({
 
   function startNewProfile() {
     setCreatingNew(true)
+    setConfirmingDelete(false)
     setBusinessId('')
     setLoadedBusinessId('')
     setName('')
@@ -187,6 +207,101 @@ export function SettingsPage({
     setSlaConfig(buildSlaState(null))
     setError('')
     setSuccess('')
+  }
+
+  async function handleDeleteBusiness() {
+    if (!loadedBusinessId) return
+    setDeletingBusiness(true)
+    setError('')
+    setSuccess('')
+    try {
+      await api.delete(`/businesses/${encodeURIComponent(loadedBusinessId)}`)
+      const deletedId = loadedBusinessId
+      setConfirmingDelete(false)
+      setBusinessId('')
+      setLoadedBusinessId('')
+      setName('')
+      setIndustry('')
+      setRefundPolicy('')
+      setSlaConfig(buildSlaState(null))
+      if (onBusinessDeleted) onBusinessDeleted(deletedId)
+      setSuccess('Business profile deleted.')
+    } catch (requestError) {
+      setError(getRequestErrorMessage(requestError, 'Could not delete this business profile.'))
+    } finally {
+      setDeletingBusiness(false)
+    }
+  }
+
+  async function handleSaveProfile(event) {
+    event.preventDefault()
+    const trimmed = profileName.trim()
+    if (!trimmed) {
+      setProfileError('Name cannot be empty.')
+      return
+    }
+    setSavingProfile(true)
+    setProfileError('')
+    setProfileSuccess('')
+    try {
+      const response = await api.patch('/auth/me', { name: trimmed })
+      if (isUser(response.data?.user) && onUserUpdated) {
+        onUserUpdated(response.data.user)
+      }
+      setProfileName(response.data?.user?.name || trimmed)
+      setProfileSuccess('Profile name updated.')
+    } catch (requestError) {
+      setProfileError(getRequestErrorMessage(requestError, 'Could not update profile name.'))
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function handleChangePassword(event) {
+    event.preventDefault()
+    setPasswordError('')
+    setPasswordSuccess('')
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('New passwords do not match.')
+      return
+    }
+    setChangingPassword(true)
+    try {
+      const response = await api.post('/auth/change-password', {
+        currentPassword,
+        newPassword,
+      })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmNewPassword('')
+      if (isUser(response.data?.user) && onUserUpdated) {
+        onUserUpdated(response.data.user)
+      }
+      setPasswordSuccess(
+        response.data?.message || 'Password updated. Other devices have been signed out.',
+      )
+    } catch (requestError) {
+      setPasswordError(getRequestErrorMessage(requestError, 'Could not change password.'))
+    } finally {
+      setChangingPassword(false)
+    }
+  }
+
+  async function handleSendPasswordReset() {
+    if (!user?.email) return
+    setSendingReset(true)
+    setResetNotice('')
+    setPasswordError('')
+    try {
+      const response = await api.post('/auth/forgot-password', { email: user.email })
+      setResetNotice(
+        response.data?.message || 'If an account exists for that email, a reset link has been sent.',
+      )
+    } catch (requestError) {
+      setPasswordError(getRequestErrorMessage(requestError, 'Could not request password reset.'))
+    } finally {
+      setSendingReset(false)
+    }
   }
 
   const hasLoadedProfile = Boolean(loadedBusinessId && loadedBusinessId === businessId.trim())
@@ -402,22 +517,60 @@ export function SettingsPage({
         </form>
 
         {hasLoadedProfile && (
-          <div className="settings-quick-links">
-            <Link to="/inbound" className="quick-link-card">
-              <Icon name="link" size={17} />
+          <>
+            <div className="settings-quick-links">
+              <Link to="/inbound" className="quick-link-card">
+                <Icon name="link" size={17} />
+                <div>
+                  <strong>Inbound &amp; webhooks</strong>
+                  <span>Public form link, Email &amp; WhatsApp webhooks</span>
+                </div>
+              </Link>
+              <Link to="/team" className="quick-link-card">
+                <Icon name="users" size={17} />
+                <div>
+                  <strong>Team &amp; roles</strong>
+                  <span>Invite teammates and manage RBAC permissions</span>
+                </div>
+              </Link>
+            </div>
+
+            <div className="settings-danger-zone">
               <div>
-                <strong>Inbound &amp; webhooks</strong>
-                <span>Public form link, Email &amp; WhatsApp webhooks</span>
+                <strong>Delete business profile</strong>
+                <p>Permanently deletes this business along with all of its complaints, alerts, and team invites.</p>
               </div>
-            </Link>
-            <Link to="/team" className="quick-link-card">
-              <Icon name="users" size={17} />
-              <div>
-                <strong>Team &amp; roles</strong>
-                <span>Invite teammates and manage RBAC permissions</span>
-              </div>
-            </Link>
-          </div>
+              {confirmingDelete ? (
+                <div className="settings-danger-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setConfirmingDelete(false)}
+                    disabled={deletingBusiness}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-button"
+                    onClick={handleDeleteBusiness}
+                    disabled={deletingBusiness}
+                  >
+                    {deletingBusiness ? 'Deleting…' : 'Confirm delete'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => setConfirmingDelete(true)}
+                  disabled={saving || loading}
+                >
+                  Delete business
+                </button>
+              )}
+            </div>
+          </>
         )}
       </section>
 
@@ -426,8 +579,98 @@ export function SettingsPage({
         <p>Only businesses owned by your signed-in account appear in your workspace switcher, inbox, and dashboard.</p>
 
         {user && (
-          <div className="settings-security-section">
-            <strong>Account security</strong>
+          <>
+            <form className="settings-security-section" onSubmit={handleSaveProfile}>
+              <strong>Your profile</strong>
+              <div className="form-field">
+                <label htmlFor="settings-profile-name">Display name</label>
+                <input
+                  id="settings-profile-name"
+                  type="text"
+                  value={profileName}
+                  onChange={(event) => {
+                    setProfileName(event.target.value)
+                    setProfileError('')
+                    setProfileSuccess('')
+                  }}
+                  maxLength={120}
+                  disabled={savingProfile}
+                  required
+                />
+              </div>
+              {profileError && <p className="form-error" role="alert">{profileError}</p>}
+              {profileSuccess && <p className="success-message" role="status">{profileSuccess}</p>}
+              <button
+                type="submit"
+                className="secondary-button settings-security-btn"
+                disabled={savingProfile || profileName.trim() === (user.name || '')}
+              >
+                {savingProfile ? 'Saving…' : 'Save name'}
+              </button>
+            </form>
+
+            <form className="settings-security-section" onSubmit={handleChangePassword}>
+              <strong>Change password</strong>
+              <div className="form-field">
+                <label htmlFor="settings-current-password">Current password</label>
+                <input
+                  id="settings-current-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  disabled={changingPassword}
+                  required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="settings-new-password">New password</label>
+                <input
+                  id="settings-new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  disabled={changingPassword}
+                  required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="settings-confirm-password">Confirm new password</label>
+                <input
+                  id="settings-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={confirmNewPassword}
+                  onChange={(event) => setConfirmNewPassword(event.target.value)}
+                  disabled={changingPassword}
+                  required
+                />
+              </div>
+              {passwordError && <p className="form-error" role="alert">{passwordError}</p>}
+              {passwordSuccess && <p className="success-message" role="status">{passwordSuccess}</p>}
+              {resetNotice && <p className="success-message" role="status">{resetNotice}</p>}
+              <button
+                type="submit"
+                className="secondary-button settings-security-btn"
+                disabled={changingPassword}
+              >
+                {changingPassword ? 'Updating…' : 'Update password'}
+              </button>
+              <button
+                type="button"
+                className="text-button settings-reset-link"
+                onClick={handleSendPasswordReset}
+                disabled={sendingReset}
+              >
+                {sendingReset ? 'Sending reset link…' : 'Forgot password? Send reset link'}
+              </button>
+            </form>
+
+            <div className="settings-security-section">
+              <strong>Account security</strong>
             <p>
               Email status:{' '}
               <span className={user.emailVerified ? 'security-verified' : 'security-unverified'}>
@@ -470,7 +713,8 @@ export function SettingsPage({
                 {securityError}
               </p>
             )}
-          </div>
+            </div>
+          </>
         )}
       </aside>
     </div>

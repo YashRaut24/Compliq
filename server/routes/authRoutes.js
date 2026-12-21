@@ -10,6 +10,8 @@ router.post("/refresh", authController.refresh);
 router.post("/logout", authController.logout);
 router.post("/logout-all", requireAuth, authController.logoutAll);
 router.get("/me", requireAuth, authController.me);
+router.patch("/me", requireAuth, authController.updateProfile);
+router.post("/change-password", requireAuth, authController.changePassword);
 router.post("/verify-email", authController.verifyEmail);
 router.post(
   "/resend-verification",

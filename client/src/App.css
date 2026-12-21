@@ -3889,3 +3889,65 @@
   background: #1e2c27;
   box-shadow: none;
 }
+
+
+/* Settings danger zone & account self-service */
+.settings-danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  padding: 15px 16px;
+  background: #fdf2f0;
+  border: 1px solid #e9bbb6;
+  border-radius: 9px;
+}
+
+.settings-danger-zone strong {
+  color: #7f231c;
+  font-size: 14px;
+}
+
+.settings-danger-zone p {
+  margin: 4px 0 0;
+  color: #964139;
+  font-size: 13px;
+}
+
+.settings-danger-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-security-section {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e4e1d8;
+}
+
+.settings-reset-link {
+  justify-self: start;
+  padding: 0;
+}
+
+[data-theme='dark'] .settings-danger-zone {
+  background: #2e1715;
+  border-color: #692e28;
+}
+
+[data-theme='dark'] .settings-danger-zone strong {
+  color: #ffd1cc;
+}
+
+[data-theme='dark'] .settings-danger-zone p {
+  color: #f3aaa3;
+}
+
+[data-theme='dark'] .settings-security-section {
+  border-top-color: #243b30;
+}

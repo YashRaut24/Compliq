@@ -576,6 +576,21 @@ function App() {
     setPage(1)
   }
 
+  function handleBusinessDeleted(deletedId) {
+    setBusinesses((current) => {
+      const remaining = current.filter((item) => item._id !== deletedId)
+      if (activeBusinessId === deletedId) {
+        const nextId = remaining[0]?._id || ''
+        setActiveBusinessId(nextId)
+        setStoredBusinessId(nextId)
+        setComplaints([])
+        setPagination(emptyPagination)
+        setPage(1)
+      }
+      return remaining
+    })
+  }
+
   function handleComplaintCreated(createdBusinessId) {
     if (createdBusinessId && createdBusinessId !== activeBusinessId) {
       handleSelectBusiness(createdBusinessId)
@@ -1037,7 +1052,9 @@ function App() {
               activeBusinessId={activeBusinessId}
               businesses={businesses}
               onBusinessSaved={handleBusinessSaved}
+              onBusinessDeleted={handleBusinessDeleted}
               user={user}
+              onUserUpdated={(updatedUser) => setUser(updatedUser)}
               onResendVerification={handleResendVerification}
               resendingVerification={resendingVerification}
               onLogoutAllDevices={handleLogoutAllDevices}
