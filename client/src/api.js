@@ -200,6 +200,16 @@ export function isDashboardStats(value) {
     value.unresolved >= 0 &&
     Number.isInteger(value.urgent) &&
     value.urgent >= 0 &&
+    (value.overdue === undefined || (Number.isInteger(value.overdue) && value.overdue >= 0)) &&
+    (value.avgFirstResponseMinutes === undefined ||
+      value.avgFirstResponseMinutes === null ||
+      Number.isFinite(value.avgFirstResponseMinutes)) &&
+    (value.avgResolutionMinutes === undefined ||
+      value.avgResolutionMinutes === null ||
+      Number.isFinite(value.avgResolutionMinutes)) &&
+    (value.slaComplianceRate === undefined ||
+      value.slaComplianceRate === null ||
+      Number.isFinite(value.slaComplianceRate)) &&
     isCountRecord(value.byCategory, ['refund', 'delay', 'abuse', 'other']) &&
     isCountRecord(value.byPriority, ['low', 'normal', 'high', 'urgent']) &&
     isCountRecord(value.byStatus, ['new', 'in_review', 'resolved']) &&

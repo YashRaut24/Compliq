@@ -9,6 +9,10 @@ const {
 const checkReplySafety = require("./replySafety");
 const { findOwnedBusiness } = require("./tenantScope");
 const { runWithRequestContext } = require("./logger");
+const {
+  computeSlaDeadlines,
+  notifyHighRiskComplaint,
+} = require("./slaService");
 
 const ComplaintInputSchema = z.strictObject({
   businessId: z
@@ -103,7 +107,14 @@ async function processComplaint(input, ownerId) {
     }
   );
 
-  return Complaint.create({
+  const createdAt = new Date();
+  const deadlines = computeSlaDeadlines({
+    createdAt,
+    priority: analysis.priority,
+    business,
+  });
+
+  const complaint = await Complaint.create({
     business: business._id,
     message: normalizedMessage,
     source: parsed.source,
@@ -112,7 +123,13 @@ async function processComplaint(input, ownerId) {
     ...analysis,
     replyDraft: safeReplyDraft,
     status: "new",
+    slaResponseDueAt: deadlines.slaResponseDueAt,
+    slaResolutionDueAt: deadlines.slaResolutionDueAt,
   });
+
+  await notifyHighRiskComplaint({ complaint, business }).catch(() => {});
+
+  return complaint;
 }
 
 async function processInboundComplaint(
@@ -168,6 +185,13 @@ async function processInboundComplaint(
   );
 
   try {
+    const createdAt = new Date();
+    const deadlines = computeSlaDeadlines({
+      createdAt,
+      priority: analysis.priority,
+      business,
+    });
+
     const complaint = await Complaint.create({
       business: business._id,
       message: trimmedMessage,
@@ -178,7 +202,10 @@ async function processInboundComplaint(
       ...analysis,
       replyDraft: safeReplyDraft,
       status: "new",
+      slaResponseDueAt: deadlines.slaResponseDueAt,
+      slaResolutionDueAt: deadlines.slaResolutionDueAt,
     });
+    await notifyHighRiskComplaint({ complaint, business }).catch(() => {});
     return { complaint, duplicate: false };
   } catch (error) {
     if (error?.code === 11000 && cleanExternalId) {

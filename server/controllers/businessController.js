@@ -32,11 +32,33 @@ function buildApiBaseUrl(req) {
   return `${protocol}://${host}`;
 }
 
+const PriorityMinutesSchema = z.strictObject({
+  low: z.coerce.number().int().min(1).max(43200),
+  normal: z.coerce.number().int().min(1).max(43200),
+  high: z.coerce.number().int().min(1).max(43200),
+  urgent: z.coerce.number().int().min(1).max(43200),
+});
+
+const SlaConfigSchema = z.strictObject({
+  firstResponseMinutes: PriorityMinutesSchema.optional(),
+  resolutionMinutes: PriorityMinutesSchema.optional(),
+  alertsEnabled: z.boolean().optional(),
+  alertEmail: z
+    .string()
+    .trim()
+    .max(254)
+    .refine((val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), {
+      message: "Invalid alert email address",
+    })
+    .optional(),
+});
+
 const BusinessInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   industry: z.string().trim().max(120).default(""),
   refundPolicy: z.string().trim().max(2000).default(""),
   publicFormEnabled: z.boolean().default(true),
+  slaConfig: SlaConfigSchema.optional(),
 });
 
 const BusinessUpdateSchema = z
@@ -45,6 +67,7 @@ const BusinessUpdateSchema = z
     industry: z.string().trim().max(120).optional(),
     refundPolicy: z.string().trim().max(2000).optional(),
     publicFormEnabled: z.boolean().optional(),
+    slaConfig: SlaConfigSchema.optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one business field is required",

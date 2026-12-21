@@ -3456,3 +3456,361 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+
+/* SLA tracking, overdue badges, and in-app notification bell */
+.notif-wrap {
+  position: relative;
+}
+
+.notif-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: #37433e;
+  background: #f4f2ec;
+  border: 1px solid #d8d4c9;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.notif-trigger:hover {
+  color: #141b18;
+  background: #e7e4da;
+}
+
+.notif-trigger.has-unread {
+  color: #8c2d25;
+  border-color: #e4b6b1;
+  background: #fdf2f0;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #b9382c;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.notif-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: min(360px, 88vw);
+  max-height: 440px;
+  overflow-y: auto;
+  background: #fbfaf7;
+  border: 1px solid #d8d4c9;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px #141b181f;
+}
+
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #e4e1d8;
+  font-size: 14px;
+}
+
+.notif-empty {
+  margin: 0;
+  padding: 20px 14px;
+  color: #707872;
+  font-size: 13px;
+  text-align: center;
+}
+
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notif-item {
+  border-bottom: 1px solid #ece9e1;
+}
+
+.notif-item:last-child {
+  border-bottom: 0;
+}
+
+.notif-item.is-unread {
+  background: #f3f7ec;
+}
+
+.notif-item-btn {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  padding: 12px 14px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  color: #141b18;
+  font-family: inherit;
+}
+
+.notif-item-btn:hover {
+  background: #ece9e1;
+}
+
+.notif-item-btn strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.notif-item-btn p {
+  margin: 0;
+  color: #4a534e;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.notif-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notif-kind {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.notif-kind-urgent_complaint {
+  color: #8a4b00;
+  background: #fdefd8;
+}
+
+.notif-kind-abuse_complaint {
+  color: #8c2d25;
+  background: #fce7e5;
+}
+
+.notif-kind-sla_overdue {
+  color: #7c2d12;
+  background: #ffedd5;
+}
+
+.notif-time {
+  color: #707872;
+  font-size: 12px;
+}
+
+.sla-overdue-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 13px 16px;
+  color: #7f231c;
+  background: #fdf2f0;
+  border: 1px solid #e9bbb6;
+  border-radius: 9px;
+}
+
+.sla-overdue-copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sla-overdue-copy strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sla-overdue-copy span {
+  display: block;
+  margin-top: 2px;
+  color: #964139;
+  font-size: 13px;
+}
+
+.sla-metrics-strip {
+  margin-bottom: 16px;
+}
+
+.sla-metric-overdue strong {
+  color: #b9382c;
+}
+
+.badge-overdue {
+  color: #8c2d25;
+  background: #fce7e5;
+  border: 1px solid #eab9b4;
+  font-weight: 700;
+}
+
+.sla-meta-tag {
+  color: #4a534e;
+  font-weight: 500;
+}
+
+.sla-settings-fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 4px 0 0;
+  padding: 16px;
+  border: 1px solid #d8d4c9;
+  border-radius: 8px;
+}
+
+.sla-settings-fieldset legend {
+  padding: 0 6px;
+  color: #141b18;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sla-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #303a35;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sla-checkbox-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.sla-targets-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sla-target-col {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: #f4f2ec;
+  border: 1px solid #e4e1d8;
+  border-radius: 7px;
+}
+
+.sla-target-label {
+  color: #4a534e;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+@media (max-width: 900px) {
+  .sla-targets-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+[data-theme='dark'] .notif-trigger {
+  color: #dbe3de;
+  background: #14221c;
+  border-color: #243b30;
+}
+
+[data-theme='dark'] .notif-trigger:hover {
+  background: #1c2e26;
+}
+
+[data-theme='dark'] .notif-trigger.has-unread {
+  color: #ffb8b1;
+  background: #331917;
+  border-color: #6b2e28;
+}
+
+[data-theme='dark'] .notif-dropdown {
+  background: #121a17;
+  border-color: #24312b;
+  box-shadow: 0 16px 40px #00000080;
+}
+
+[data-theme='dark'] .notif-head,
+[data-theme='dark'] .notif-item {
+  border-color: #24312b;
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .notif-item.is-unread {
+  background: #182920;
+}
+
+[data-theme='dark'] .notif-item-btn {
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .notif-item-btn:hover {
+  background: #1e2c27;
+}
+
+[data-theme='dark'] .notif-item-btn p,
+[data-theme='dark'] .notif-empty,
+[data-theme='dark'] .notif-time {
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .sla-overdue-banner {
+  color: #ffd1cc;
+  background: #2e1715;
+  border-color: #692e28;
+}
+
+[data-theme='dark'] .sla-overdue-copy span {
+  color: #f3aaa3;
+}
+
+[data-theme='dark'] .badge-overdue {
+  color: #ffb8b1;
+  background: #361917;
+  border-color: #6b2e28;
+}
+
+[data-theme='dark'] .sla-meta-tag {
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .sla-settings-fieldset {
+  border-color: #24312b;
+}
+
+[data-theme='dark'] .sla-settings-fieldset legend,
+[data-theme='dark'] .sla-checkbox-row {
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .sla-target-col {
+  background: #101815;
+  border-color: #24312b;
+}
+
+[data-theme='dark'] .sla-target-label {
+  color: var(--text-secondary);
+}

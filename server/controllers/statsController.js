@@ -3,6 +3,7 @@ const { z, ZodError } = require("zod");
 const Complaint = require("../models/Complaint");
 const LlmUsageEvent = require("../models/LlmUsageEvent");
 const { resolveTenantBusinessIds } = require("../services/tenantScope");
+const { evaluateComplaintSla } = require("../services/slaService");
 const { logger } = require("../services/logger");
 const { captureException } = require("../services/sentry");
 
@@ -45,10 +46,79 @@ function emptyStats() {
     total: 0,
     unresolved: 0,
     urgent: 0,
+    overdue: 0,
+    responseOverdue: 0,
+    resolutionOverdue: 0,
+    avgFirstResponseMinutes: null,
+    avgResolutionMinutes: null,
+    slaComplianceRate: null,
     byCategory: fillCounts(CATEGORY_VALUES, []),
     byPriority: fillCounts(PRIORITY_VALUES, []),
     byStatus: fillCounts(STATUS_VALUES, []),
     bySentiment: fillCounts(SENTIMENT_VALUES, []),
+  };
+}
+
+function summarizeSla(slaDocs, now = new Date()) {
+  if (!Array.isArray(slaDocs) || slaDocs.length === 0) {
+    return {
+      overdue: 0,
+      responseOverdue: 0,
+      resolutionOverdue: 0,
+      avgFirstResponseMinutes: null,
+      avgResolutionMinutes: null,
+      slaComplianceRate: null,
+    };
+  }
+
+  let overdue = 0;
+  let responseOverdue = 0;
+  let resolutionOverdue = 0;
+  let responseSum = 0;
+  let responseCount = 0;
+  let resolutionSum = 0;
+  let resolutionCount = 0;
+  let evaluatedCount = 0;
+  let metCount = 0;
+
+  for (const doc of slaDocs) {
+    const sla = evaluateComplaintSla(doc, now);
+    if (sla.isOverdue) overdue += 1;
+    if (sla.isResponseOverdue) responseOverdue += 1;
+    if (sla.isResolutionOverdue) resolutionOverdue += 1;
+
+    if (sla.firstResponseMinutes !== null) {
+      responseSum += sla.firstResponseMinutes;
+      responseCount += 1;
+    }
+    if (sla.resolutionMinutes !== null) {
+      resolutionSum += sla.resolutionMinutes;
+      resolutionCount += 1;
+    }
+
+    if (sla.metResponseSla !== null) {
+      evaluatedCount += 1;
+      if (sla.metResponseSla) metCount += 1;
+    } else if (sla.metResolutionSla !== null) {
+      evaluatedCount += 1;
+      if (sla.metResolutionSla) metCount += 1;
+    }
+  }
+
+  return {
+    overdue,
+    responseOverdue,
+    resolutionOverdue,
+    avgFirstResponseMinutes:
+      responseCount > 0
+        ? Math.round((responseSum / responseCount) * 10) / 10
+        : null,
+    avgResolutionMinutes:
+      resolutionCount > 0
+        ? Math.round((resolutionSum / resolutionCount) * 10) / 10
+        : null,
+    slaComplianceRate:
+      evaluatedCount > 0 ? Math.round((metCount / evaluatedCount) * 100) : null,
   };
 }
 
@@ -103,6 +173,20 @@ exports.getStats = async (req, res) => {
           sentiments: [
             { $group: { _id: "$sentiment", count: { $sum: 1 } } },
           ],
+          slaDocs: [
+            {
+              $project: {
+                priority: 1,
+                status: 1,
+                createdAt: 1,
+                firstResponseAt: 1,
+                replySentAt: 1,
+                resolvedAt: 1,
+                slaResponseDueAt: 1,
+                slaResolutionDueAt: 1,
+              },
+            },
+          ],
         },
       },
     ]);
@@ -112,11 +196,13 @@ exports.getStats = async (req, res) => {
       unresolved: 0,
       urgent: 0,
     };
+    const slaSummary = summarizeSla(stats.slaDocs);
 
     res.status(200).json({
       total: overview.total,
       unresolved: overview.unresolved,
       urgent: overview.urgent,
+      ...slaSummary,
       byCategory: fillCounts(CATEGORY_VALUES, stats.categories),
       byPriority: fillCounts(PRIORITY_VALUES, stats.priorities),
       byStatus: fillCounts(STATUS_VALUES, stats.statuses),

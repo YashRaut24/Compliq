@@ -3,6 +3,32 @@ import { Link } from 'react-router-dom'
 import { api, getRequestErrorMessage, isBusiness, setStoredBusinessId } from '../api'
 import { Icon } from './Icon'
 
+const DEFAULT_SLA_FORM = {
+  alertsEnabled: true,
+  alertEmail: '',
+  firstResponseMinutes: { urgent: 30, high: 120, normal: 480, low: 1440 },
+  resolutionMinutes: { urgent: 120, high: 480, normal: 1440, low: 4320 },
+}
+
+function buildSlaState(slaConfig) {
+  return {
+    alertsEnabled: slaConfig?.alertsEnabled !== false,
+    alertEmail: slaConfig?.alertEmail || '',
+    firstResponseMinutes: {
+      urgent: slaConfig?.firstResponseMinutes?.urgent ?? DEFAULT_SLA_FORM.firstResponseMinutes.urgent,
+      high: slaConfig?.firstResponseMinutes?.high ?? DEFAULT_SLA_FORM.firstResponseMinutes.high,
+      normal: slaConfig?.firstResponseMinutes?.normal ?? DEFAULT_SLA_FORM.firstResponseMinutes.normal,
+      low: slaConfig?.firstResponseMinutes?.low ?? DEFAULT_SLA_FORM.firstResponseMinutes.low,
+    },
+    resolutionMinutes: {
+      urgent: slaConfig?.resolutionMinutes?.urgent ?? DEFAULT_SLA_FORM.resolutionMinutes.urgent,
+      high: slaConfig?.resolutionMinutes?.high ?? DEFAULT_SLA_FORM.resolutionMinutes.high,
+      normal: slaConfig?.resolutionMinutes?.normal ?? DEFAULT_SLA_FORM.resolutionMinutes.normal,
+      low: slaConfig?.resolutionMinutes?.low ?? DEFAULT_SLA_FORM.resolutionMinutes.low,
+    },
+  }
+}
+
 export function SettingsPage({
   activeBusinessId,
   businesses,
@@ -21,6 +47,7 @@ export function SettingsPage({
   const [name, setName] = useState(initialBusiness?.name || '')
   const [industry, setIndustry] = useState(initialBusiness?.industry || '')
   const [refundPolicy, setRefundPolicy] = useState(initialBusiness?.refundPolicy || '')
+  const [slaConfig, setSlaConfig] = useState(() => buildSlaState(initialBusiness?.slaConfig))
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -45,6 +72,7 @@ export function SettingsPage({
         setName(response.data.business.name)
         setIndustry(response.data.business.industry || '')
         setRefundPolicy(response.data.business.refundPolicy || '')
+        setSlaConfig(buildSlaState(response.data.business.slaConfig))
         setBusinessId(activeBusinessId)
         setLoadedBusinessId(activeBusinessId)
       } catch (requestError) {
@@ -78,6 +106,7 @@ export function SettingsPage({
       setName(response.data.business.name)
       setIndustry(response.data.business.industry || '')
       setRefundPolicy(response.data.business.refundPolicy || '')
+      setSlaConfig(buildSlaState(response.data.business.slaConfig))
       setBusinessId(requestedId)
       setLoadedBusinessId(requestedId)
       onBusinessSaved(response.data.business)
@@ -100,6 +129,22 @@ export function SettingsPage({
         name: name.trim(),
         industry: industry.trim(),
         refundPolicy: refundPolicy.trim(),
+        slaConfig: {
+          alertsEnabled: Boolean(slaConfig.alertsEnabled),
+          alertEmail: slaConfig.alertEmail.trim(),
+          firstResponseMinutes: {
+            urgent: Number(slaConfig.firstResponseMinutes.urgent) || 30,
+            high: Number(slaConfig.firstResponseMinutes.high) || 120,
+            normal: Number(slaConfig.firstResponseMinutes.normal) || 480,
+            low: Number(slaConfig.firstResponseMinutes.low) || 1440,
+          },
+          resolutionMinutes: {
+            urgent: Number(slaConfig.resolutionMinutes.urgent) || 120,
+            high: Number(slaConfig.resolutionMinutes.high) || 480,
+            normal: Number(slaConfig.resolutionMinutes.normal) || 1440,
+            low: Number(slaConfig.resolutionMinutes.low) || 4320,
+          },
+        },
       }
       const response = loadedBusinessId && loadedBusinessId === businessId.trim()
         ? await api.patch(`/businesses/${encodeURIComponent(loadedBusinessId)}`, payload)
@@ -121,6 +166,7 @@ export function SettingsPage({
       setName(business.name)
       setIndustry(business.industry || '')
       setRefundPolicy(business.refundPolicy || '')
+      setSlaConfig(buildSlaState(business.slaConfig))
       onBusinessSaved(business)
       setError('')
       setSuccess(successMessage)
@@ -138,6 +184,7 @@ export function SettingsPage({
     setName('')
     setIndustry('')
     setRefundPolicy('')
+    setSlaConfig(buildSlaState(null))
     setError('')
     setSuccess('')
   }
@@ -243,6 +290,92 @@ export function SettingsPage({
               {refundPolicy.length}/2000 characters · Guides AI reply drafts and reply safety checks for this business.
             </span>
           </div>
+
+          <fieldset className="sla-settings-fieldset">
+            <legend>SLA targets &amp; alerts</legend>
+            <label className="sla-checkbox-row">
+              <input
+                type="checkbox"
+                checked={slaConfig.alertsEnabled}
+                disabled={loading || saving}
+                onChange={(event) =>
+                  setSlaConfig((prev) => ({
+                    ...prev,
+                    alertsEnabled: event.target.checked,
+                  }))
+                }
+              />
+              <span>Send in-app &amp; email alerts for urgent, abuse, and overdue complaints</span>
+            </label>
+
+            <div className="form-field">
+              <label htmlFor="settings-sla-email">
+                Alert email <span className="optional-label">OPTIONAL</span>
+              </label>
+              <input
+                id="settings-sla-email"
+                type="email"
+                value={slaConfig.alertEmail}
+                disabled={loading || saving || !slaConfig.alertsEnabled}
+                onChange={(event) =>
+                  setSlaConfig((prev) => ({
+                    ...prev,
+                    alertEmail: event.target.value,
+                  }))
+                }
+                placeholder={user?.email || 'Defaults to account owner email'}
+                maxLength={254}
+              />
+            </div>
+
+            <div className="sla-targets-grid">
+              {['urgent', 'high', 'normal', 'low'].map((priority) => (
+                <div key={priority} className="sla-target-col">
+                  <span className="sla-target-label">{priority.toUpperCase()}</span>
+                  <div className="form-field">
+                    <label htmlFor={`sla-resp-${priority}`}>1st reply (min)</label>
+                    <input
+                      id={`sla-resp-${priority}`}
+                      type="number"
+                      min={1}
+                      max={43200}
+                      value={slaConfig.firstResponseMinutes[priority]}
+                      disabled={loading || saving}
+                      onChange={(event) =>
+                        setSlaConfig((prev) => ({
+                          ...prev,
+                          firstResponseMinutes: {
+                            ...prev.firstResponseMinutes,
+                            [priority]: event.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor={`sla-res-${priority}`}>Resolve (min)</label>
+                    <input
+                      id={`sla-res-${priority}`}
+                      type="number"
+                      min={1}
+                      max={43200}
+                      value={slaConfig.resolutionMinutes[priority]}
+                      disabled={loading || saving}
+                      onChange={(event) =>
+                        setSlaConfig((prev) => ({
+                          ...prev,
+                          resolutionMinutes: {
+                            ...prev.resolutionMinutes,
+                            [priority]: event.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </fieldset>
 
           {error && <p className="form-error" role="alert">{error}</p>}
           {success && <p className="success-message" role="status">{success}</p>}

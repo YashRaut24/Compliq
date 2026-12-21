@@ -15,6 +15,10 @@ const { getDeliveryCapabilities } = require("../services/outboundMailer");
 const { attemptLiveDelivery } = require("../services/deliveryRetryQueue");
 const { recordComplaintActivity } = require("../services/auditLog");
 const {
+  computeSlaDeadlines,
+  evaluateComplaintSla,
+} = require("../services/slaService");
+const {
   sanitizeOriginalName,
   resolveSafeFilePath,
 } = require("../services/attachmentStorage");
@@ -122,7 +126,7 @@ exports.getComplaints = async (req, res) => {
     }
 
     const skip = (filters.page - 1) * filters.limit;
-    const [complaints, total] = await Promise.all([
+    const [rawComplaints, total] = await Promise.all([
       Complaint.find(mongoFilter)
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -130,6 +134,12 @@ exports.getComplaints = async (req, res) => {
         .lean(),
       Complaint.countDocuments(mongoFilter),
     ]);
+
+    const now = new Date();
+    const complaints = rawComplaints.map((complaint) => ({
+      ...complaint,
+      sla: evaluateComplaintSla(complaint, now),
+    }));
 
     res.status(200).json({
       complaints,
@@ -202,9 +212,44 @@ exports.updateComplaint = async (req, res) => {
       return res.status(404).json({ message: "Complaint not found" });
     }
 
+    const setUpdates = { ...updates };
+    const now = new Date();
+    if (updates.status === "resolved") {
+      setUpdates.resolvedAt = now;
+    } else if (updates.status === "new" || updates.status === "in_review") {
+      setUpdates.resolvedAt = null;
+    }
+
+    if (updates.priority) {
+      try {
+        const current = await Complaint.findOne({
+          _id: req.params.id,
+          business: { $in: ownedBusinessIds },
+        })
+          .select("business createdAt firstResponseAt status")
+          .lean();
+        if (current && current.status !== "resolved") {
+          const business = await Business.findById(current.business)
+            .select("slaConfig")
+            .lean();
+          const deadlines = computeSlaDeadlines({
+            createdAt: current.createdAt || now,
+            priority: updates.priority,
+            business,
+          });
+          setUpdates.slaResolutionDueAt = deadlines.slaResolutionDueAt;
+          if (!current.firstResponseAt) {
+            setUpdates.slaResponseDueAt = deadlines.slaResponseDueAt;
+          }
+        }
+      } catch {
+        // Proceed with triage update if optional SLA recalculation lookup fails.
+      }
+    }
+
     const complaint = await Complaint.findOneAndUpdate(
       { _id: req.params.id, business: { $in: ownedBusinessIds } },
-      { $set: updates },
+      { $set: setUpdates },
       { new: true, runValidators: true }
     ).lean();
 
@@ -501,6 +546,7 @@ exports.sendComplaintReply = async (req, res) => {
       replyApprovedAt: existing.replyApprovedAt || now,
       replySentAt: now,
       replySentChannel: channel,
+      firstResponseAt: existing.firstResponseAt || now,
       replyDeliveryStatus: "recorded",
       replyDeliveryProvider: "manual",
       replyDeliveryError: "",
@@ -510,6 +556,7 @@ exports.sendComplaintReply = async (req, res) => {
 
     if (input.markResolved) {
       updates.status = "resolved";
+      updates.resolvedAt = existing.resolvedAt || now;
     }
 
     const complaint = await Complaint.findOneAndUpdate(
@@ -981,10 +1028,17 @@ exports.addThreadMessage = async (req, res) => {
       if (existing.status === "resolved") {
         setFields.status = "in_review";
         setFields.reopenedAt = now;
+        setFields.resolvedAt = null;
         reopened = true;
       }
-    } else if (input.markResolved) {
-      setFields.status = "resolved";
+    } else {
+      if (!existing.firstResponseAt) {
+        setFields.firstResponseAt = now;
+      }
+      if (input.markResolved) {
+        setFields.status = "resolved";
+        setFields.resolvedAt = existing.resolvedAt || now;
+      }
     }
 
     const updateDoc = { $push: { thread: entry } };

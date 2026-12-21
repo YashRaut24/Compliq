@@ -5,6 +5,7 @@ import {
   buildWhatsAppUrl,
   categories,
   formatDate,
+  formatDurationMinutes,
   isValidEmail,
   normalizeWhatsAppPhone,
   statuses,
@@ -450,6 +451,18 @@ export function ComplaintCard({
             {complaint.reopenedAt && complaint.status !== 'resolved' && (
               <span className="badge reopened-badge">Reopened</span>
             )}
+            {complaint.sla?.isOverdue && complaint.status !== 'resolved' && (
+              <span
+                className="badge badge-overdue"
+                title={
+                  complaint.sla.breachedKind === 'response'
+                    ? `First response was due ${formatDate(complaint.sla.responseDueAt)}`
+                    : `Resolution was due ${formatDate(complaint.sla.resolutionDueAt)}`
+                }
+              >
+                Overdue · {complaint.sla.breachedKind === 'response' ? 'Reply' : 'Resolve'}
+              </span>
+            )}
           </div>
           <span className="complaint-date">{formatDate(complaint.createdAt)}</span>
         </div>
@@ -463,6 +476,24 @@ export function ComplaintCard({
             <span className={`sentiment sentiment-${complaint.sentiment || 'neutral'}`}>
               {titleCase(complaint.sentiment || 'neutral')} sentiment
             </span>
+            {complaint.sla?.firstResponseMinutes !== null &&
+              complaint.sla?.firstResponseMinutes !== undefined && (
+                <>
+                  <span className="meta-divider" />
+                  <span className="sla-meta-tag">
+                    1st reply {formatDurationMinutes(complaint.sla.firstResponseMinutes)}
+                  </span>
+                </>
+              )}
+            {complaint.sla?.resolutionMinutes !== null &&
+              complaint.sla?.resolutionMinutes !== undefined && (
+                <>
+                  <span className="meta-divider" />
+                  <span className="sla-meta-tag">
+                    Resolved {formatDurationMinutes(complaint.sla.resolutionMinutes)}
+                  </span>
+                </>
+              )}
             {id && <><span className="meta-divider" /><span className="complaint-id">#{shortId}</span></>}
             <span className="meta-divider" />
             {contact ? (

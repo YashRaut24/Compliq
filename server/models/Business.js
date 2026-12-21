@@ -35,6 +35,31 @@ const businessSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    slaConfig: {
+      firstResponseMinutes: {
+        low: { type: Number, min: 1, max: 43200, default: 1440 },
+        normal: { type: Number, min: 1, max: 43200, default: 480 },
+        high: { type: Number, min: 1, max: 43200, default: 120 },
+        urgent: { type: Number, min: 1, max: 43200, default: 30 },
+      },
+      resolutionMinutes: {
+        low: { type: Number, min: 1, max: 43200, default: 4320 },
+        normal: { type: Number, min: 1, max: 43200, default: 1440 },
+        high: { type: Number, min: 1, max: 43200, default: 480 },
+        urgent: { type: Number, min: 1, max: 43200, default: 120 },
+      },
+      alertsEnabled: {
+        type: Boolean,
+        default: true,
+      },
+      alertEmail: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        maxlength: 254,
+        default: "",
+      },
+    },
     inboundWebhookSecret: {
       type: String,
       select: false,

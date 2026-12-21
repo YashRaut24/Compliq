@@ -303,7 +303,7 @@ exports.receiveEmailWebhook = async (req, res) => {
             $set: {
               lastCustomerReplyAt: now,
               ...(shouldReopen
-                ? { status: "in_review", reopenedAt: now }
+                ? { status: "in_review", reopenedAt: now, resolvedAt: null }
                 : {}),
             },
           }

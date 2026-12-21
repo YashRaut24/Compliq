@@ -17,13 +17,19 @@ import {
   categories,
   categoryColors,
   chartTooltipStyle,
+  formatDurationMinutes,
   sentiments,
   statuses,
   urgencies,
 } from '../constants'
 import { Icon } from './Icon'
 
-export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSettings }) {
+export function DashboardPage({
+  activeBusinessId,
+  activeBusinessName,
+  onOpenSettings,
+  onOpenInbox,
+}) {
   const [stats, setStats] = useState(null)
   const [llmStats, setLlmStats] = useState(null)
   const [loading, setLoading] = useState(() => Boolean(activeBusinessId))
@@ -155,6 +161,62 @@ export function DashboardPage({ activeBusinessId, activeBusinessName, onOpenSett
               <span className="stat-footnote">Marked as resolved</span>
             </article>
           </div>
+
+          {!loading && (stats.overdue || 0) > 0 && (
+            <div className="sla-overdue-banner" role="alert">
+              <div className="sla-overdue-copy">
+                <Icon name="alert" size={18} />
+                <div>
+                  <strong>
+                    {stats.overdue} overdue {stats.overdue === 1 ? 'complaint' : 'complaints'} past SLA target
+                  </strong>
+                  <span>
+                    {stats.responseOverdue || 0} awaiting first response · {stats.resolutionOverdue || 0} past resolution target
+                  </span>
+                </div>
+              </div>
+              {onOpenInbox && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={onOpenInbox}
+                >
+                  Review in Inbox
+                </button>
+              )}
+            </div>
+          )}
+
+          {!loading && (
+            <section className="llm-telemetry-strip sla-metrics-strip" aria-label="SLA and response-time metrics">
+              <div className="llm-telemetry-head">
+                <span className="stat-label">SLA &amp; RESPONSE TIMES</span>
+                <span className="stat-footnote">Tracked from complaint intake to first reply &amp; resolution</span>
+              </div>
+              <div className="llm-telemetry-metrics">
+                <div className={(stats.overdue || 0) > 0 ? 'sla-metric-overdue' : ''}>
+                  <strong>{stats.overdue || 0}</strong>
+                  <span>Overdue now</span>
+                </div>
+                <div>
+                  <strong>{formatDurationMinutes(stats.avgFirstResponseMinutes)}</strong>
+                  <span>Avg first response</span>
+                </div>
+                <div>
+                  <strong>{formatDurationMinutes(stats.avgResolutionMinutes)}</strong>
+                  <span>Avg resolution time</span>
+                </div>
+                <div>
+                  <strong>
+                    {stats.slaComplianceRate !== null && stats.slaComplianceRate !== undefined
+                      ? `${stats.slaComplianceRate}%`
+                      : '—'}
+                  </strong>
+                  <span>SLA compliance</span>
+                </div>
+              </div>
+            </section>
+          )}
 
           {llmStats && !loading && (
             <section className="llm-telemetry-strip" aria-label="AI usage telemetry">

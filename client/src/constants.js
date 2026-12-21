@@ -88,3 +88,20 @@ export function buildWhatsAppUrl({ phone = '', text = '' } = {}) {
   const query = text ? `?text=${encodeURIComponent(text)}` : ''
   return `https://wa.me/${digits}${query}`
 }
+
+export function formatDurationMinutes(minutes) {
+  if (minutes === null || minutes === undefined || !Number.isFinite(Number(minutes))) {
+    return '—'
+  }
+  const total = Math.max(0, Number(minutes))
+  if (total < 1) return '<1m'
+  if (total < 60) return `${Math.round(total)}m`
+  const hours = Math.floor(total / 60)
+  const mins = Math.round(total % 60)
+  if (hours < 24) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
+  }
+  const days = Math.floor(hours / 24)
+  const remHours = hours % 24
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`
+}

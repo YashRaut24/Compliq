@@ -95,6 +95,7 @@ async function attemptLiveDelivery(
       replyApprovedAt: existing.replyApprovedAt || now,
       replySentAt: now,
       replySentChannel: targetChannel,
+      firstResponseAt: existing.firstResponseAt || now,
       replyDeliveryStatus: "sent",
       replyDeliveryProvider: result.provider,
       replyDeliveryId: result.externalId,
@@ -105,6 +106,7 @@ async function attemptLiveDelivery(
     };
     if (markResolved) {
       updates.status = "resolved";
+      updates.resolvedAt = existing.resolvedAt || now;
     }
 
     const updated = await Complaint.findOneAndUpdate(

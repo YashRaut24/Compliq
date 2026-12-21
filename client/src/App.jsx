@@ -23,6 +23,7 @@ import { BulkImportPage } from './components/BulkImportPage'
 import { InboundPage } from './components/InboundPage'
 import { TeamPage } from './components/TeamPage'
 import { ThemeToggle } from './components/ThemeToggle'
+import { NotificationBell } from './components/NotificationBell'
 import { LandingPage } from './LandingPage'
 import { PublicComplaintPage } from './PublicComplaintPage'
 import { applyTheme, getInitialTheme } from './theme'
@@ -871,6 +872,11 @@ function App() {
             <strong>{pageMeta.label}</strong>
           </div>
           <div className="topbar-right">
+            <NotificationBell
+              activeBusinessId={activeBusinessId}
+              refreshSignal={refreshKey}
+              onOpenInbox={() => setActivePage('inbox')}
+            />
             <ThemeToggle theme={theme} onToggle={toggleTheme} compact />
             <span className="today-label">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date())}</span>
             <span className="user-avatar" title={user.email}>{userInitial}</span>
@@ -954,6 +960,7 @@ function App() {
                 activeBusinessId={activeBusinessId}
                 activeBusinessName={activeBusiness?.name || ''}
                 onOpenSettings={() => setActivePage('settings')}
+                onOpenInbox={() => setActivePage('inbox')}
               />
             </Suspense>
           ) : activePage === 'new' ? (

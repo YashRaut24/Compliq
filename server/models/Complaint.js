@@ -187,6 +187,22 @@ const complaintSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    firstResponseAt: {
+      type: Date,
+      default: null,
+    },
+    resolvedAt: {
+      type: Date,
+      default: null,
+    },
+    slaResponseDueAt: {
+      type: Date,
+      default: null,
+    },
+    slaResolutionDueAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

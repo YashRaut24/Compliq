@@ -16,6 +16,7 @@ const authRoutes = require("./routes/authRoutes");
 const complaintRoutes = require("./routes/complaintRoutes");
 const statsRoutes = require("./routes/statsRoutes");
 const businessRoutes = require("./routes/businessRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 const { publicRouter, webhookRouter } = require("./routes/inboundRoutes");
 const { requireAuth } = require("./middleware/authMiddleware");
 const { requestContextMiddleware } = require("./middleware/requestContext");
@@ -150,6 +151,7 @@ app.post("/api/complaints/bulk", aiComplaintLimiter);
 app.use("/api/complaints", complaintRoutes);
 app.use("/api/stats", requireAuth, statsRoutes);
 app.use("/api/businesses", requireAuth, businessRoutes);
+app.use("/api/notifications", requireAuth, notificationRoutes);
 
 app.get("/health", (_req, res) => {
   const isDbConnected = mongoose.connection.readyState === 1;
